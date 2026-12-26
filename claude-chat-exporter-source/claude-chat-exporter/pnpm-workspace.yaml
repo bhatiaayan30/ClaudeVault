@@ -1,0 +1,7 @@
+packages:
+  - shared
+  - extension
+  - cli
+  - standalone
+onlyBuiltDependencies:
+  - esbuild

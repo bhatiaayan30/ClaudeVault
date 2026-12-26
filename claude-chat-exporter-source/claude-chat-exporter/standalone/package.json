@@ -1,0 +1,19 @@
+{
+  "name": "@cce/standalone",
+  "version": "0.1.0",
+  "author": "Ayan Bhatia",
+  "private": true,
+  "type": "module",
+  "description": "Bookmarklet and console-script builds of the exporter (no extension needed).",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@cce/shared": "workspace:*"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1"
+  }
+}

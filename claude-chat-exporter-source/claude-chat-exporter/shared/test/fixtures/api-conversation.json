@@ -1,0 +1,250 @@
+{
+  "uuid": "123e4567-e89b-12d3-a456-426614174000",
+  "name": "Todo app: build & ship",
+  "model": "claude-sonnet-4-5",
+  "created_at": "2026-12-01T09:00:00.000000Z",
+  "updated_at": "2026-12-02T09:30:00.000000Z",
+  "current_leaf_message_uuid": "m9",
+  "chat_messages": [
+    {
+      "uuid": "m1",
+      "parent_message_uuid": null,
+      "index": 0,
+      "sender": "human",
+      "created_at": "2026-12-01T10:00:00.000000Z",
+      "content": [
+        {
+          "type": "text",
+          "text": "Build me a **todo app**.\n\nUse `localStorage`?"
+        }
+      ],
+      "attachments": [
+        {
+          "file_name": "spec.txt",
+          "file_type": "text/plain",
+          "file_size": 30,
+          "extracted_content": "Requirements:\n- add\n- delete\n"
+        },
+        {
+          "file_name": "logo.png",
+          "file_type": "image/png"
+        }
+      ],
+      "files_v2": [
+        {
+          "file_name": "mock.png",
+          "file_kind": "image"
+        }
+      ]
+    },
+    {
+      "uuid": "m2",
+      "parent_message_uuid": "m1",
+      "index": 1,
+      "sender": "assistant",
+      "content": [
+        {
+          "type": "text",
+          "text": "ABANDONED regeneration"
+        }
+      ]
+    },
+    {
+      "uuid": "m3",
+      "parent_message_uuid": "m1",
+      "index": 1,
+      "sender": "assistant",
+      "created_at": "2026-12-01T10:00:00.000000Z",
+      "content": [
+        {
+          "type": "thinking",
+          "thinking": "secret thoughts"
+        },
+        {
+          "type": "text",
+          "text": "Here's the plan:\n\n1. Build\n2. Ship"
+        },
+        {
+          "type": "tool_use",
+          "name": "web_search",
+          "input": {
+            "query": "todo apps"
+          }
+        },
+        {
+          "type": "tool_result",
+          "content": [
+            {
+              "type": "text",
+              "text": "SEARCH RESULT NOISE"
+            }
+          ]
+        },
+        {
+          "type": "tool_use",
+          "name": "artifacts",
+          "input": {
+            "id": "todo",
+            "command": "create",
+            "type": "text/html",
+            "title": "Todo App",
+            "content": "<!doctype html>\n<p>v1</p>\n"
+          }
+        },
+        {
+          "type": "tool_use",
+          "name": "artifacts",
+          "input": {
+            "id": "notes",
+            "command": "create",
+            "type": "text/markdown",
+            "title": "Notes",
+            "content": "Use this:\n\n```js\nconsole.log(1)\n```\n"
+          }
+        },
+        {
+          "type": "text",
+          "text": "I've created the app."
+        }
+      ]
+    },
+    {
+      "uuid": "m4x",
+      "parent_message_uuid": "m3",
+      "index": 2,
+      "sender": "human",
+      "content": [
+        {
+          "type": "text",
+          "text": "ABANDONED edit"
+        }
+      ]
+    },
+    {
+      "uuid": "m4",
+      "parent_message_uuid": "m3",
+      "index": 2,
+      "sender": "human",
+      "created_at": "2026-12-01T10:00:00.000000Z",
+      "content": [
+        {
+          "type": "text",
+          "text": "Add a delete button."
+        }
+      ]
+    },
+    {
+      "uuid": "m5",
+      "parent_message_uuid": "m4",
+      "index": 3,
+      "sender": "assistant",
+      "created_at": "2026-12-01T10:00:00.000000Z",
+      "content": [
+        {
+          "type": "tool_use",
+          "name": "artifacts",
+          "input": {
+            "id": "todo",
+            "command": "update",
+            "old_str": "<p>v1</p>",
+            "new_str": "<p>v2 costs $& and $1</p>"
+          }
+        },
+        {
+          "type": "text",
+          "text": "Added."
+        },
+        {
+          "type": "tool_use",
+          "name": "create_file",
+          "input": {
+            "path": "/mnt/user-data/outputs/server.py",
+            "file_text": "print(\"hi\")\n",
+            "description": "server"
+          }
+        },
+        {
+          "type": "tool_use",
+          "name": "visualize:show_widget",
+          "input": {
+            "title": "flow",
+            "widget_code": "<svg viewBox=\"0 0 10 10\"></svg>"
+          }
+        },
+        {
+          "type": "tool_use",
+          "name": "bash_tool",
+          "input": {
+            "command": "ls"
+          }
+        }
+      ]
+    },
+    {
+      "uuid": "m6",
+      "parent_message_uuid": "m5",
+      "index": 4,
+      "sender": "human",
+      "content": [
+        {
+          "type": "text",
+          "text": "One more change."
+        }
+      ]
+    },
+    {
+      "uuid": "m7",
+      "parent_message_uuid": "m6",
+      "index": 5,
+      "sender": "assistant",
+      "content": [
+        {
+          "type": "thinking",
+          "thinking": "hmm"
+        },
+        {
+          "type": "tool_use",
+          "name": "web_search",
+          "input": {
+            "query": "x"
+          }
+        }
+      ]
+    },
+    {
+      "uuid": "m8",
+      "parent_message_uuid": "m7",
+      "index": 6,
+      "sender": "human",
+      "content": [
+        {
+          "type": "text",
+          "text": "Now rewrite it."
+        }
+      ]
+    },
+    {
+      "uuid": "m9",
+      "parent_message_uuid": "m8",
+      "index": 7,
+      "sender": "assistant",
+      "created_at": "2026-12-01T10:00:00.000000Z",
+      "interrupted": true,
+      "content": [
+        {
+          "type": "tool_use",
+          "name": "artifacts",
+          "input": {
+            "id": "todo",
+            "command": "rewrite",
+            "content": "<!doctype html>\n<p>v3</p>\n"
+          }
+        },
+        {
+          "type": "text",
+          "text": "Rewritten."
+        }
+      ]
+    }
+  ]
+}

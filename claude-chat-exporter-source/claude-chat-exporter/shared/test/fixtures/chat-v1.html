@@ -1,0 +1,60 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Sorting algorithms - Claude</title></head>
+<body>
+<header>
+  <button data-testid="chat-title-button" class="inline-flex"><div class="truncate">Sorting algorithms &amp; math</div><svg></svg></button>
+  <button data-testid="model-selector-dropdown"><span>Claude Sonnet 4.5</span><svg></svg></button>
+</header>
+<main>
+  <div data-test-render-count="1">
+    <div data-testid="user-message" class="font-user-message"><p class="whitespace-pre-wrap break-words">Explain quicksort.
+Keep it short. Also: what is $5 + 5?</p></div>
+  </div>
+  <div data-test-render-count="1">
+    <div data-is-streaming="false" class="font-claude-response relative">
+      <div class="grid-cols-1 grid gap-2.5">
+        <h1 class="text-xl">Quicksort overview</h1>
+        <p class="whitespace-normal break-words">Quicksort picks a <strong>pivot</strong>, partitions the array, and recurses. See <a href="https://en.wikipedia.org/wiki/Quicksort">Wikipedia</a> or <a href="/docs/sorting">our docs</a>. Average cost is <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mi>n</mi><mi>log</mi><mi>n</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(n \log n)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true">O(nlogn)</span></span>, snake_case_name stays intact and <code>arr[i]</code> is inline code.</p>
+        <div class="relative group/copy">
+          <div class="text-text-300 absolute pl-3 pt-2.5 text-xs">python</div>
+          <div class="absolute right-2"><button>Copy</button></div>
+          <pre class="code-block__code"><code class="language-python"><span class="token keyword">def</span> quicksort(a):
+    if len(a) &lt;= 1:
+        return a
+    p = a[0]
+    return quicksort([x for x in a[1:] if x &lt; p]) + [p] + quicksort([x for x in a[1:] if x &gt;= p])
+</code></pre>
+        </div>
+        <ol class="list-decimal">
+          <li class="whitespace-normal break-words">Choose a pivot</li>
+          <li class="whitespace-normal break-words">Partition
+            <ul class="list-disc">
+              <li>Smaller left</li>
+              <li>Larger right</li>
+            </ul>
+          </li>
+          <li class="whitespace-normal break-words">Recurse</li>
+        </ol>
+        <div class="overflow-x-auto"><table>
+          <thead><tr><th>Case</th><th>Time</th></tr></thead>
+          <tbody><tr><td>Best</td><td>n log n</td></tr><tr><td>Worst | pathological</td><td>n²</td></tr></tbody>
+        </table></div>
+        <p>The recurrence is:</p>
+        <span class="katex-display"><span class="katex"><span class="katex-mathml"><math><semantics><mrow><mi>T</mi></mrow><annotation encoding="application/x-tex">T(n) = T(k) + T(n-k-1) + \Theta(n)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true">T(n)=…</span></span></span>
+        <blockquote><p>Pivot choice matters.</p></blockquote>
+        <div class="artifact-block-cell"><div class="leading-tight">Quicksort demo</div><div class="text-sm">Click to open code</div></div>
+        <h3>Notes</h3>
+        <p># not a heading, - not a list</p>
+      </div>
+    </div>
+  </div>
+  <div data-test-render-count="1">
+    <div data-testid="user-message" class="font-user-message"><p>Thanks!</p></div>
+  </div>
+  <div data-test-render-count="1">
+    <div data-is-streaming="false" class="font-claude-response relative"><div class="grid"><p>You're welcome.</p></div></div>
+  </div>
+</main>
+</body>
+</html>

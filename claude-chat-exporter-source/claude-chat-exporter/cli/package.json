@@ -1,0 +1,7 @@
+{
+  "name": "claude-export",
+  "version": "0.0.0",
+  "author": "Ayan Bhatia",
+  "private": true,
+  "description": "Placeholder for the CLI companion (milestone 6). Will reuse @cce/shared for parsing and rendering."
+}

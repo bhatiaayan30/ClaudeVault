@@ -1,0 +1,11 @@
+{
+  "$schema": "https://turborepo.dev/schema.json",
+  "globalPassThroughEnv": ["CHROME_PATH", "HEADED", "FIREFOX_BIN", "GECKODRIVER", "FAKE_PORT"],
+  "tasks": {
+    "build": { "dependsOn": ["^build"], "outputs": ["dist/**"] },
+    "typecheck": {},
+    "test": {},
+    "test:e2e": { "cache": false },
+    "test:real": { "cache": false, "dependsOn": ["build"] }
+  }
+}

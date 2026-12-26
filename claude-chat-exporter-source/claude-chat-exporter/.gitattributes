@@ -1,0 +1,6 @@
+# Keep every text file LF in the working tree, including on Windows, so golden-file tests and
+# reproducible builds behave identically on every machine.
+* text=auto eol=lf
+*.png binary
+*.zip binary
+*.xpi binary
