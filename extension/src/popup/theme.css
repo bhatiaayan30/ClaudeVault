@@ -1,0 +1,206 @@
+/* Shared design tokens and base primitives for every extension page.
+   Single source of truth for light & dark themes (avoids CSS light-dark helper for Chrome 114+ compatibility). */
+:root {
+  color-scheme: light;
+
+  /* Core light palette */
+  --ink: #162d36;
+  --muted: #485f6b;
+  --accent: #006b55;
+  --accent-ink: #ffffff;
+  --accent-hover: #00533f;
+  --tint: #d7f0e6;
+  --hover-tint: #e2f2eb;
+  --line: #c8d8dc;
+  --ring: #dce6e9;
+  --solid: #ffffff;
+  --chip-bg: #f0f6f5;
+  --surface-subtle: #edf6f2;
+  --surface-subtle-line: #c6dcd3;
+  --chat-bg: linear-gradient(125deg, #eef9f4, #ffffff 68%);
+  --input-bg: #ffffff;
+  --input-border: #b9cdd3;
+  --input-shadow: inset 0 1px 2px rgba(28, 60, 69, .05);
+  --btn-primary-bg: linear-gradient(180deg, #087a60, var(--accent));
+  --btn-primary-shadow: 0 2px 5px rgba(0, 75, 57, .18);
+  --active-ring: inset 0 0 0 1px rgba(0, 107, 85, .16);
+  --tag-border: #a9d8c4;
+  --warn-border: #dfbd78;
+  --row-hover: #e6f4ed;
+  --danger-tint: #fff0ed;
+  --empty-bg: #eaf4ef;
+  --empty-border: #b6d3c5;
+  --shadow: rgba(25, 56, 65, .14);
+  --card-shadow: 0 1px 2px rgba(25, 56, 65, .07), 0 8px 20px -12px var(--shadow);
+  --card-edge: inset 0 1px 0 rgba(255, 255, 255, .75);
+  --toast-shadow: 0 10px 26px -10px rgba(15, 45, 40, .28);
+  --bg-a: #e1f1eb;
+  --bg-b: #f1f5f7;
+  --bg-c: #e5edf5;
+  --warn-bg: #fff0d0;
+  --warn-ink: #654000;
+  --warn-fill: #99600a;
+  --danger-fill: #b3332d;
+  --err: #a32923;
+  --spark: #b84a22;
+  --spark-dot: #dc6f42;
+  --mark: #ffe49a;
+  --track: #d5e1e5;
+
+  /* Consistent radius & focus scale */
+  --r-sm: 8px;
+  --r-md: 10px;
+  --r-lg: 14px;
+  --r-pill: 999px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --ink: #e8eef4;
+    --muted: #a8b8c7;
+    --accent: #7be0bf;
+    --accent-ink: #0f2c24;
+    --accent-hover: #a2eed5;
+    --tint: #1d3c35;
+    --hover-tint: #223540;
+    --line: #2f404c;
+    --ring: #25333e;
+    --solid: #18222b;
+    --chip-bg: #1f2d38;
+    --surface-subtle: #141f27;
+    --surface-subtle-line: #2d404d;
+    --chat-bg: linear-gradient(125deg, #1b2c2d, #18222b 68%);
+    --input-bg: #121b22;
+    --input-border: #334552;
+    --input-shadow: inset 0 1px 2px rgba(0, 0, 0, .28);
+    --btn-primary-bg: linear-gradient(180deg, #8ee8ca, var(--accent));
+    --btn-primary-shadow: 0 2px 8px rgba(0, 0, 0, .32);
+    --active-ring: inset 0 0 0 1px rgba(123, 224, 191, .22);
+    --tag-border: rgba(123, 224, 191, .32);
+    --warn-border: rgba(247, 212, 140, .34);
+    --row-hover: #1d2b35;
+    --danger-tint: rgba(255, 153, 144, .12);
+    --empty-bg: #141e26;
+    --empty-border: #314350;
+    --shadow: rgba(0, 0, 0, .48);
+    --card-shadow: 0 1px 2px rgba(0, 0, 0, .36), 0 10px 24px -14px var(--shadow);
+    --card-edge: inset 0 1px 0 rgba(255, 255, 255, .045);
+    --toast-shadow: 0 12px 28px -10px rgba(0, 0, 0, .62);
+    --bg-a: #152528;
+    --bg-b: #0f171e;
+    --bg-c: #151e2a;
+    --warn-bg: #362a16;
+    --warn-ink: #f7d48c;
+    --warn-fill: #d9a54d;
+    --danger-fill: #f07d75;
+    --err: #ff9990;
+    --spark: #f59c72;
+    --spark-dot: #f28a5c;
+    --mark: #5d4a19;
+    --track: #2e3e4a;
+  }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --ink: #e8eef4;
+  --muted: #a8b8c7;
+  --accent: #7be0bf;
+  --accent-ink: #0f2c24;
+  --accent-hover: #a2eed5;
+  --tint: #1d3c35;
+  --hover-tint: #223540;
+  --line: #2f404c;
+  --ring: #25333e;
+  --solid: #18222b;
+  --chip-bg: #1f2d38;
+  --surface-subtle: #141f27;
+  --surface-subtle-line: #2d404d;
+  --chat-bg: linear-gradient(125deg, #1b2c2d, #18222b 68%);
+  --input-bg: #121b22;
+  --input-border: #334552;
+  --input-shadow: inset 0 1px 2px rgba(0, 0, 0, .28);
+  --btn-primary-bg: linear-gradient(180deg, #8ee8ca, var(--accent));
+  --btn-primary-shadow: 0 2px 8px rgba(0, 0, 0, .32);
+  --active-ring: inset 0 0 0 1px rgba(123, 224, 191, .22);
+  --tag-border: rgba(123, 224, 191, .32);
+  --warn-border: rgba(247, 212, 140, .34);
+  --row-hover: #1d2b35;
+  --danger-tint: rgba(255, 153, 144, .12);
+  --empty-bg: #141e26;
+  --empty-border: #314350;
+  --shadow: rgba(0, 0, 0, .48);
+  --card-shadow: 0 1px 2px rgba(0, 0, 0, .36), 0 10px 24px -14px var(--shadow);
+  --card-edge: inset 0 1px 0 rgba(255, 255, 255, .045);
+  --toast-shadow: 0 12px 28px -10px rgba(0, 0, 0, .62);
+  --bg-a: #152528;
+  --bg-b: #0f171e;
+  --bg-c: #151e2a;
+  --warn-bg: #362a16;
+  --warn-ink: #f7d48c;
+  --warn-fill: #d9a54d;
+  --danger-fill: #f07d75;
+  --err: #ff9990;
+  --spark: #f59c72;
+  --spark-dot: #f28a5c;
+  --mark: #5d4a19;
+  --track: #2e3e4a;
+}
+
+* { box-sizing: border-box; }
+body {
+  background-color: var(--bg-b);
+  background-image:
+    radial-gradient(ellipse at 0% 0%, var(--bg-a), transparent 58%),
+    radial-gradient(ellipse at 100% 100%, var(--bg-c), transparent 62%);
+}
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Shared badges & brand cue */
+.tag, .status-pill {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--tag-border);
+  background: var(--tint);
+  color: var(--accent);
+  padding: 2px 9px;
+  border-radius: var(--r-pill);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+:root[data-theme="light"] .tag,
+:root[data-theme="light"] .status-pill { color: var(--accent-hover); }
+.tag.warn, .status-pill.warn {
+  border-color: var(--warn-border);
+  background: var(--warn-bg);
+  color: var(--warn-ink);
+}
+.spark-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--r-pill);
+  background: var(--spark-dot);
+  flex: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    transition-duration: .01ms !important;
+    animation-duration: .01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+@media (forced-colors: active) {
+  .card, .gauge, .format, .primary, .secondary, .icon-button, button, .mode {
+    border: 1px solid CanvasText;
+  }
+  .format[aria-checked="true"], .tabs button[aria-selected="true"] { outline: 2px solid Highlight; }
+  .fill, .progress .meter div { background: Highlight !important; }
+  .setting-row input { appearance: auto !important; }
+  .setting-row input::before { display: none; }
+}

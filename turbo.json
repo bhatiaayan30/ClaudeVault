@@ -1,0 +1,13 @@
+{
+  "$schema": "https://turborepo.dev/schema.json",
+  "globalDependencies": ["config/**", ".oxlintrc.json"],
+  "globalPassThroughEnv": ["CHROME_PATH", "HEADED", "FIREFOX_BIN", "GECKODRIVER", "FAKE_PORT"],
+  "tasks": {
+    "build": { "dependsOn": ["^build"], "outputs": ["dist/**"] },
+    "@claude-vault/extension#build": { "dependsOn": ["^build"], "outputs": ["dist/**", "$TURBO_ROOT$/releases/**"] },
+    "typecheck": {},
+    "test": {},
+    "test:e2e": { "cache": false },
+    "test:real": { "cache": false, "dependsOn": ["build"] }
+  }
+}

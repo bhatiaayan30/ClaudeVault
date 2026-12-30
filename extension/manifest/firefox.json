@@ -1,0 +1,37 @@
+{
+  "action": {
+    "default_title": "Claude Vault",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png"
+    },
+    "theme_icons": [
+      {
+        "light": "icons/icon-dark-16.png",
+        "dark": "icons/icon-light-16.png",
+        "size": 16
+      },
+      {
+        "light": "icons/icon-dark-32.png",
+        "dark": "icons/icon-light-32.png",
+        "size": 32
+      }
+    ]
+  },
+  "sidebar_action": {
+    "default_title": "Claude Vault",
+    "default_panel": "popup.html?mode=panel",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png"
+    }
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "{722059ce-e9bf-44f4-a6f1-141684fb180f}",
+      "strict_min_version": "128.0",
+      "data_collection_permissions": { "required": ["none"] }
+    }
+  }
+}

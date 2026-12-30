@@ -1,0 +1,58 @@
+name: Bug report
+description: Report a bug in the extension, standalone tools, or build
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug! **Do not paste private chats, cookies, or account details.**
+        Use **Copy diagnostics** or **Copy structure** from the popup's Diagnostics section (both strip message text).
+  - type: input
+    id: version
+    attributes:
+      label: Claude Vault version
+      placeholder: "0.2.0"
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and OS
+      placeholder: "Chrome 135 on Windows 11, Firefox 136 on macOS, etc."
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Popup / Side Panel / Sidebar
+        - Export format
+        - Usage limit gauge
+        - Local Vault / bulk ZIP export
+        - Standalone bookmarklet / console script
+        - Build / tests / tooling
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the bug and what you expected to happen instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open a conversation on claude.ai
+        2. Click ...
+        3. See error ...
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics or console output (sanitized)
+      description: Paste output from Copy diagnostics / Copy structure or sanitized errors. Never include private conversation text.
+      render: text

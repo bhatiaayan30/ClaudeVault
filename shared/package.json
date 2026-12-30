@@ -1,0 +1,26 @@
+{
+  "name": "@claude-vault/shared",
+  "version": "0.3.0",
+  "author": "Ayan Bhatia",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./docx": "./src/exporters/docx.ts",
+    "./bulk": "./src/bulk/index.ts",
+    "./vault": "./src/vault/index.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@vitest/coverage-v8": "^5.1.2",
+    "fake-indexeddb": "^6.2.9",
+    "yaml": "^2.9.1"
+  },
+  "dependencies": {
+    "docx": "^9.16.2",
+    "fflate": "^0.8.3"
+  }
+}

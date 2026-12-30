@@ -1,0 +1,11 @@
+{
+  "minimum_chrome_version": "114",
+  "permissions": [
+    "scripting",
+    "storage",
+    "sidePanel"
+  ],
+  "side_panel": {
+    "default_path": "popup.html?mode=panel"
+  }
+}

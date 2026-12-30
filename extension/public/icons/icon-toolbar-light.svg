@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <!-- Crisp monochrome deep-emerald Obsidian Monolith mark for light browser themes (Firefox theme_icons) -->
+  <rect x="10" y="10" width="108" height="108" rx="28" fill="none" stroke="#0b5847" stroke-width="10"/>
+  <g transform="translate(64 64) scale(0.27)" fill="#0b5847">
+    <path transform="rotate(0)" d="M -19.3 -5.1 L -16.1 -129.9 A 16.1 16.1 0 0 1 16.1 -129.9 L 19.3 -5.1 Z"/>
+    <path transform="rotate(45)" d="M -19.3 -5.1 L -16.1 -129.9 A 16.1 16.1 0 0 1 16.1 -129.9 L 19.3 -5.1 Z"/>
+    <path transform="rotate(90)" d="M -19.3 -5.1 L -16.1 -129.9 A 16.1 16.1 0 0 1 16.1 -129.9 L 19.3 -5.1 Z"/>
+    <path transform="rotate(135)" d="M -19.3 -5.1 L -16.1 -129.9 A 16.1 16.1 0 0 1 16.1 -129.9 L 19.3 -5.1 Z"/>
+    <path transform="rotate(180)" d="M -19.3 -5.1 L -16.1 -129.9 A 16.1 16.1 0 0 1 16.1 -129.9 L 19.3 -5.1 Z"/>
+    <path transform="rotate(225)" d="M -19.3 -5.1 L -16.1 -129.9 A 16.1 16.1 0 0 1 16.1 -129.9 L 19.3 -5.1 Z"/>
+    <path transform="rotate(270)" d="M -19.3 -5.1 L -16.1 -129.9 A 16.1 16.1 0 0 1 16.1 -129.9 L 19.3 -5.1 Z"/>
+    <path transform="rotate(315)" d="M -19.3 -5.1 L -16.1 -129.9 A 16.1 16.1 0 0 1 16.1 -129.9 L 19.3 -5.1 Z"/>
+    <circle cx="0" cy="0" r="48.0"/>
+  </g>
+</svg>
