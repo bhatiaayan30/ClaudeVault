@@ -55,7 +55,11 @@ export const sleepAbortable = (ms: number, signal?: AbortSignal): Promise<void> 
     signal?.addEventListener('abort', done, { once: true });
   });
 
-const retryable = (e: unknown): boolean => !(e instanceof ApiError) || e.status === undefined || e.status === 429 || e.status >= 500;
+/** A known item problem (e.g. incomplete capture) that fetching again cannot repair. */
+export class BulkItemError extends Error {}
+
+const retryable = (e: unknown): boolean => !(e instanceof BulkItemError)
+  && (!(e instanceof ApiError) || e.status === undefined || e.status === 429 || e.status >= 500);
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 /**
@@ -77,26 +81,30 @@ export async function runBulk<T>(items: BulkItem[], fetchOne: (item: BulkItem) =
     const item = items[i];
     report(item.title);
     for (let attempt = 0; ; attempt++) {
+      if (signal?.aborted) break;
+      let value: T;
       try {
-        const value = await fetchOne(item);
-        result.ok.push({ ...item, value });
-        await onItemComplete?.({ kind: 'ok', item, value });
-        streak = 0;
-        break;
+        value = await fetchOne(item);
       } catch (e) {
         if (signal?.aborted) break;
         if (attempt >= retries || !retryable(e)) {
           const error = message(e);
           const status = e instanceof ApiError ? e.status : undefined;
-          result.failed.push({ ...item, error });
           await onItemComplete?.({ kind: 'fail', item, error, status });
+          result.failed.push({ ...item, error });
           streak++;
           break;
         }
         const retryAfter = e instanceof ApiError ? e.retryAfterMs ?? 0 : 0;
         const waitMs = Math.min(Math.max(retryBaseMs * 2 ** attempt, retryAfter), maxRetryWaitMs);
         await sleep(waitMs, signal);
+        continue;
       }
+      // A failed checkpoint stops the job. Retrying a successful fetch cannot fix storage.
+      await onItemComplete?.({ kind: 'ok', item, value });
+      result.ok.push({ ...item, value });
+      streak = 0;
+      break;
     }
     report();
     if (streak >= maxConsecutiveFailures && i < items.length - 1) {

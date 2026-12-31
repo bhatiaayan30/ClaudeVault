@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ParseResult } from '@claude-vault/shared';
 import browser from 'webextension-polyfill';
+import { loadSettings } from '../lib/storage';
 import { isClaudeUrl, requestFromTab, targetTab } from '../lib/messaging';
 
 export type ConversationView =
@@ -21,6 +22,7 @@ export function useConversationView(notify: (message: string) => void) {
     const version = ++usageVersion.current;
     setRefreshing(true);
     try {
+      if (!(await loadSettings()).limitTracking || version !== usageVersion.current) return;
       const result = await requestFromTab<{ updated: boolean }>(tab, { type: 'CCE_FETCH_USAGE' });
       if (version === usageVersion.current && !quiet && !result.updated) {
         notify('Claude did not report account percentages.');

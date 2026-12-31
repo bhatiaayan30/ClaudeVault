@@ -6,7 +6,36 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
-## [0.3.0]
+## [4.0.0] - 2026-12-31
+
+The four local releases now use v1.0.0 through v4.0.0 in chronological order. The earlier browser packages retain their original code and assets.
+
+### Added
+
+- **Save a partial copy.** When Claude shows only part of a chat, use **Save copy** to keep the visible messages under a new ID. The original Vault record stays intact.
+- **Restart an unsaved export.** If you close the Vault during a ZIP export with saving off, **Restart all** fetches the full selection again. Chat contents stay in memory during the export.
+- **Retry an interrupted import.** The Vault shows how many chats it saved before an error. Once space is available, retry just the remaining chats.
+
+### Changed
+
+- **Resume saved exports.** With Vault saving enabled, **Resume** combines chats saved before the interruption with newly fetched chats. If ZIP creation fails, the job stays available.
+- **Control usage tracking separately.** Turn off account usage requests and keep the cache timer running. In this mode, the timer records the last send time for each chat without reading usage percentages.
+- **Read the changelog offline.** Open About Claude Vault below Settings to see the installed version, release date and license. Choose an earlier version to read its changes.
+- **Prepare and compare releases.** One command updates versions, badges, the release index and comparison PDFs. Builds verify packages and checksums and protect older and tagged archives.
+
+### Fixed
+
+- **Incomplete bulk captures.** Bulk exports flag incomplete chats and mismatched IDs. Open the affected chat to retry or save a separate partial copy.
+- **Lost or duplicated progress.** The Vault saves each chat and its progress together. A failed write stops the job. Cancelling during a retry delay prevents another fetch.
+- **Conflicting files and imports.** ZIP exports reserve index and manifest names. JSON and ZIP imports validate messages, recalculate token estimates and keep the newest dated copy of each ID.
+- **Leftover Vault data.** Clear Vault removes chats, search indexes and unfinished jobs before reporting success. It leaves preferences and downloaded files in place.
+- **Stale usage readings.** When a send time and usage percentage arrive together, Firefox saves both in one write. The gauge keeps the current value and counts the send once.
+- **Firefox compatibility.** Firefox 142 or later is required. The package still declares no data collection. Removing unused React and PDF code resolved all seven Firefox lint warnings.
+- **Browser checks and accessibility.** The import field now has an accessible label. Tests cover Windows extension loading, ZIP recovery, usage settings and light and dark previews.
+
+## [3.0.0]
+
+The changes below follow source commit `7f532e2`. The preserved v2.0.0 ZIPs already contain the same code and assets as v3.0.0. Only the version in each browser manifest differs.
 
 ### Added
 
@@ -36,7 +65,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Fixed the permanently hidden popup toast (`.toast.visible` toggle) and `pointer-events: none` floating pill behavior.
 - Fixed the `.primary` button dark/transparent flash on hover and unhover across popup, Vault, and Viewer by setting opaque `background-color: var(--accent)` beside `background-image: var(--btn-primary-bg)`.
 
-## [0.2.0]
+## [2.0.0]
 
 ### Added
 
@@ -44,17 +73,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Added the **Notion ZIP** shortcut to bulk export.
 - Added one-click **Save chat** / **Update** / **Saved** in the popup's Local vault card.
 - Added offline export from the Local vault on non-`claude.ai` tabs with recent-chat switching and offline preview (`viewer.html?vaultId=<id>`).
+- The archived build also includes RTF and LaTeX export, JSON and ZIP import previews, and a ten-second Undo window for deleted chats.
 
 ### Changed
 
-- Consolidated Chrome, Brave, and Edge into one shared Chromium MV3 package (`chromium`) alongside Firefox, Safari, and Orion targets.
+- The extension appears as **Claude Vault**. Chrome, Brave and Edge share the `chromium-edge.zip` package with side-panel support. Firefox has a sidebar and toolbar icons for both themes.
+- PDF downloads now use a local renderer with selectable text. The original print dialog is no longer required.
 
-## [0.1.0]
+## [1.0.0]
 
 ### Added
 
-- Initial release with 13 export formats (Markdown, local PDF, lazy DOCX, standalone HTML, TXT, RTF, JSON, CSV, Context, Obsidian, Notion bulk ZIP, RAG JSONL, and LaTeX).
-- API-first reader with active branch walking, artifact folding, Contract Guard, completeness indicators, diagnostics, and DOM fallback parser.
-- Local Vault v2 (`cce-vault` IndexedDB) with persistent inverted search index, query syntax, import/restore, Undo deletion, and resumable split bulk ZIP exports.
+- **Claude Chat Exporter** offered ten single-chat formats (Markdown, Context, Obsidian, RAG JSONL, JSON, HTML, PDF through the browser print dialog, DOCX, TXT and CSV). Notion import was available as a bulk ZIP.
+- The reader followed the active branch and kept the final revision of each artifact. Diagnostics showed warnings when the reader fell back to the visible page. Contract Guard checked the structure of Claude's responses.
+- Local IndexedDB storage supported offline search, preview and export. **Select new & changed** picked chats missing from the Vault or updated since the last save. Large ZIP exports could split into numbered parts.
 - Six-source usage limit gauge (`/usage` endpoint, SSE `message_limit`, Connect/protobuf `StreamTimeline`, rate-limit headers/429, DOM banner watcher, and local send-timestamp estimate).
-- Cross-browser MV3 manifests for Chromium, Firefox (`sidebar_action`, `theme_icons`, permanent UUID `gecko.id`), Safari, and Orion, plus standalone bookmarklet and console scripts.
+- Source commit `411350e` included Chromium and Firefox manifests, a bookmarklet and a console script. The local archive also includes Safari and Orion packages with a WebKit injector.

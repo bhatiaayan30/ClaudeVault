@@ -66,14 +66,8 @@ export function openVault(factory: IDBFactory, name = 'cce-vault'): Promise<Vaul
           const [meta] = await vault.putMany([{ conversation: c, savedAt: now.toISOString(), syncMarker }], now);
           return meta;
         },
-        async putMany(entries, now = new Date()) {
+        async putMany(entries, now = new Date(), checkpoint) {
           if (!entries.length) return [];
-          const t = db.transaction([META, CONVS, SEARCH_META, SEARCH_INDEX], 'readwrite');
-          const metaStore = t.objectStore(META);
-          const convStore = t.objectStore(CONVS);
-          const sMetaStore = t.objectStore(SEARCH_META);
-          const idxStore = t.objectStore(SEARCH_INDEX);
-
           const prepared = entries.map((e) => {
             const c = refreshTokenEstimates(e.conversation);
             const id = vaultId(c);
@@ -92,27 +86,44 @@ export function openVault(factory: IDBFactory, name = 'cce-vault'): Promise<Vaul
             return { id, c, meta, sMeta: buildSearchMeta(id, c) };
           });
 
-          const prevSearchMetas = await Promise.all(
-            prepared.map((p) => done(sMetaStore.get(p.id)) as Promise<SearchMetaRecord | undefined>),
-          );
+          const stores = [META, CONVS, SEARCH_META, SEARCH_INDEX];
+          if (checkpoint) stores.push(JOBS);
+          const t = db.transaction(stores, 'readwrite');
+          const metaStore = t.objectStore(META);
+          const convStore = t.objectStore(CONVS);
+          const sMetaStore = t.objectStore(SEARCH_META);
+          const idxStore = t.objectStore(SEARCH_INDEX);
 
-          const removals = new Map<string, Set<string>>();
-          const additions = new Map<string, Set<string>>();
-          const metas: VaultMeta[] = [];
+          const committed = finish(t);
+          try {
+            const prevSearchMetas = await Promise.all(
+              prepared.map((p) => done(sMetaStore.get(p.id)) as Promise<SearchMetaRecord | undefined>),
+            );
 
-          prepared.forEach((p, i) => {
-            const prev = prevSearchMetas[i];
-            if (prev) addTokens(removals, p.id, prev.tokens);
-            addTokens(additions, p.id, p.sMeta.tokens);
-            metaStore.put(p.meta);
-            convStore.put({ id: p.id, conversation: p.c });
-            sMetaStore.put(p.sMeta);
-            metas.push(p.meta);
-          });
+            const removals = new Map<string, Set<string>>();
+            const additions = new Map<string, Set<string>>();
+            const metas: VaultMeta[] = [];
 
-          await applyPostingDelta(idxStore, removals, additions);
-          await finish(t);
-          return metas;
+            prepared.forEach((p, i) => {
+              const prev = prevSearchMetas[i];
+              if (prev) addTokens(removals, p.id, prev.tokens);
+              addTokens(additions, p.id, p.sMeta.tokens);
+              metaStore.put(p.meta);
+              convStore.put({ id: p.id, conversation: p.c });
+              sMetaStore.put(p.sMeta);
+              metas.push(p.meta);
+            });
+
+            if (checkpoint) t.objectStore(JOBS).put(checkpoint);
+            await applyPostingDelta(idxStore, removals, additions);
+            await committed;
+            return metas;
+          } catch (error) {
+            // Synchronous put() errors do not automatically roll back earlier requests.
+            try { t.abort(); } catch { /* already aborted */ }
+            await committed.catch(() => undefined);
+            throw error;
+          }
         },
         async get(id) {
           const t = db.transaction([META, CONVS], 'readonly');
@@ -160,11 +171,9 @@ export function openVault(factory: IDBFactory, name = 'cce-vault'): Promise<Vaul
           await finish(t);
         },
         async clear() {
-          const t = db.transaction([META, CONVS, SEARCH_META, SEARCH_INDEX], 'readwrite');
-          t.objectStore(META).clear();
-          t.objectStore(CONVS).clear();
-          t.objectStore(SEARCH_META).clear();
-          t.objectStore(SEARCH_INDEX).clear();
+          const stores = [META, CONVS, SEARCH_META, SEARCH_INDEX, JOBS];
+          const t = db.transaction(stores, 'readwrite');
+          for (const store of stores) t.objectStore(store).clear();
           await finish(t);
         },
         async list() {

@@ -74,11 +74,14 @@ async function handle(req: CceRequest): Promise<CceResponse<unknown>> {
         const e = env();
         const s = await loadSettings();
         const data = await fetchConversation({ fetch: e.fetch, cookie: document.cookie, origin: location.origin }, req.id);
-        return { ok: true, data: conversationFromApi(data, { url: `${location.origin}/chat/${req.id}`, includeThinking: s.includeThinking }).conversation };
+        const result = conversationFromApi(data, { url: `${location.origin}/chat/${req.id}`, includeThinking: s.includeThinking });
+        return { ok: true, data: result };
       }
       case 'CCE_FETCH_USAGE': {
+        if (!(await loadSettings()).limitTracking) return { ok: true, data: { updated: false } };
         const e = env();
         const signal = parseUsageEndpoint(await fetchUsage({ fetch: e.fetch, cookie: document.cookie, origin: location.origin }));
+        if (signal && !(await loadSettings()).limitTracking) return { ok: true, data: { updated: false } };
         if (signal) await recordSignal(signal);
         return { ok: true, data: { updated: !!signal } };
       }
@@ -92,8 +95,8 @@ async function handle(req: CceRequest): Promise<CceResponse<unknown>> {
 
 /* ------------------------------------------------- limit signals from the page-world interceptor */
 
-let tracking = true;
-let cacheTimerEnabled = true;
+let tracking = false;
+let cacheTimerEnabled = false;
 let cacheWindowMinutes: 5 | 60 = 5;
 let cacheActivity: Record<string, number> = {};
 
@@ -110,7 +113,8 @@ function startBridge(): void {
         syncCacheTimer();
       }
       if (tracking || (cacheTimerEnabled && id)) void updateStore((s) => {
-        const next = tracking ? recordSent(s, at) : s;
+        const observed = tracking && msg.signal ? applySignal(s, msg.signal, at) : s;
+        const next = tracking ? recordSent(observed, at) : observed;
         return cacheTimerEnabled && id ? recordCacheActivity(next, id, at) : next;
       });
     } else if (tracking) void recordSignal(msg.signal);
@@ -280,7 +284,8 @@ function applySettings(s: Settings): void {
   cacheTimerEnabled = s.cacheTimer;
   cacheWindowMinutes = s.cacheWindowMinutes;
   // Keep send observation available when only the cache timer is enabled.
-  document.documentElement.setAttribute('data-cce-limits', s.limitTracking || s.cacheTimer ? 'on' : 'off');
+  document.documentElement.setAttribute('data-cce-limits', s.limitTracking ? 'on' : s.cacheTimer ? 'cache' : 'off');
+  syncCacheTimer();
   setBannerWatcher(s.limitTracking);
   setFloatingButton(s.floatingButton);
 }

@@ -24,6 +24,7 @@ const state = vi.hoisted(() => ({
 vi.mock('webextension-polyfill', () => ({
   default: {
     runtime: {
+      getManifest: () => ({ version: '9.1.2' }),
       getURL: (p: string) => `chrome-extension://test/${p}`,
     },
     tabs: {
@@ -175,6 +176,13 @@ async function renderApp() {
 }
 
 beforeEach(() => {
+  vi.stubGlobal('__VAULT_ABOUT__', {
+    license: 'Apache-2.0',
+    releases: [
+      { version: '9.1.2', date: '2027-01-03', sections: [{ category: 'Fixed', items: [{ title: 'Preview', body: 'Show the latest copy.' }] }] },
+      { version: '9.1.1', context: 'Older snapshot', sections: [{ category: 'Added', items: [{ title: 'Added', body: 'Save a copy.' }] }] },
+    ],
+  });
   (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
   host = document.createElement('div');
   document.body.append(host);
@@ -193,6 +201,7 @@ afterEach(async () => {
     root.unmount();
   });
   host.remove();
+  vi.unstubAllGlobals();
 });
 
 const sectionOrder = () => {
@@ -204,6 +213,7 @@ const sectionOrder = () => {
     if (el.matches('section.export')) return 'export';
     if (el.matches('section.chat')) return 'chat';
     if (el.matches('details.settings')) return 'settings';
+    if (el.matches('details.about')) return 'about';
     if (el.matches('details.disclosure')) return 'diagnostics';
     if (el.matches('footer.app-footer')) return 'footer';
     if (el.matches('section.card')) return 'card';
@@ -214,7 +224,7 @@ const sectionOrder = () => {
 describe('popup layout and format selection', () => {
   it('places Usage limits first on non-claude.ai tabs with empty vault and hides Diagnostics', async () => {
     await renderApp();
-    expect(sectionOrder()).toEqual(['header', 'gauge', 'card', 'vault', 'settings', 'footer', 'toast']);
+    expect(sectionOrder()).toEqual(['header', 'gauge', 'card', 'vault', 'settings', 'about', 'footer', 'toast']);
     expect(host.textContent).toContain('Open a Claude conversation');
     expect(host.textContent).not.toContain('Diagnostics');
     expect(host.querySelectorAll('button.quick-format')).toHaveLength(0);
@@ -225,7 +235,7 @@ describe('popup layout and format selection', () => {
     state.view = { kind: 'ready', tabId: 7, result: { conversation: conv, diagnostics: sampleDiagnostics } };
     await renderApp();
 
-    expect(sectionOrder()).toEqual(['header', 'gauge', 'chat', 'export', 'vault', 'diagnostics', 'settings', 'footer', 'toast']);
+    expect(sectionOrder()).toEqual(['header', 'gauge', 'chat', 'export', 'vault', 'diagnostics', 'settings', 'about', 'footer', 'toast']);
 
     expect(host.querySelectorAll('button.quick-format')).toHaveLength(0);
     expect(host.querySelectorAll('button[role="radio"]')).toHaveLength(EXPORTERS.filter((def) => def.implemented).length);
@@ -252,6 +262,27 @@ describe('popup layout and format selection', () => {
       notionBtn.click();
     });
     expect(state.tabsCreated).toEqual(['chrome-extension://test/vault.html?section=live&format=notion']);
+  });
+
+  it('shows the installed release and switches changelog entries offline without changing the installed version', async () => {
+    await renderApp();
+    const about = host.querySelector<HTMLDetailsElement>('details.about')!;
+    expect(about.open).toBe(false);
+    about.querySelector('summary')!.click();
+    expect(about.open).toBe(true);
+    expect(about.querySelector('time')?.textContent).toBe('3 January 2027');
+    expect(about.querySelector('a')?.getAttribute('href')).toBe('license.txt');
+    expect(about.textContent).toContain('Apache-2.0');
+    expect(about.textContent).toContain('Show the latest copy.');
+    const history = about.querySelector('select')!;
+    await act(async () => {
+      history.value = '1';
+      history.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(about.textContent).toContain('Save a copy.');
+    expect(about.textContent).not.toContain('Show the latest copy.');
+    expect(about.querySelector('summary')?.textContent).toContain('v9.1.2');
+    expect(state.tabsCreated).toHaveLength(0);
   });
 
   it('supports saving the live chat directly into the Local vault from the popup', async () => {
@@ -282,7 +313,7 @@ describe('popup layout and format selection', () => {
     ];
     await renderApp();
 
-    expect(sectionOrder()).toEqual(['header', 'gauge', 'card', 'chat', 'export', 'vault', 'settings', 'footer', 'toast']);
+    expect(sectionOrder()).toEqual(['header', 'gauge', 'card', 'chat', 'export', 'vault', 'settings', 'about', 'footer', 'toast']);
     expect(host.textContent).toContain('Latest saved in vault');
     expect(host.textContent).toContain('Latest vault thread');
     expect(host.textContent).toContain('Offline');

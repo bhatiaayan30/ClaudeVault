@@ -27,12 +27,16 @@ async function axeClean(page, what) {
   await page.evaluate(axeSource); // evaluated over CDP: an injected <script> would be blocked by the extension's CSP
   for (const scheme of ['light', 'dark']) {
     await page.emulateMedia({ colorScheme: scheme });
+    await page.evaluate(async () => {
+      await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+      await Promise.allSettled(document.getAnimations().filter((a) => a instanceof CSSTransition).map((a) => a.finished));
+    });
     const res = await page.evaluate(() => window.axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] } }));
     assert.deepEqual(res.violations.map((v) => `${v.id} (${v.impact}): ${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(' | ')}`), [], `axe violations: ${what}, ${scheme} mode`);
   }
   await page.emulateMedia({ colorScheme: null });
 }
-const extId = [...createHash('sha256').update(extDir).digest('hex').slice(0, 32)].map((c) => String.fromCharCode(97 + parseInt(c, 16))).join('');
+const extId = [...createHash('sha256').update(extDir, process.platform === 'win32' ? 'utf16le' : 'utf8').digest('hex').slice(0, 32)].map((c) => String.fromCharCode(97 + parseInt(c, 16))).join('');
 
 const fake = await startFakeClaude();
 const ctx = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'cce-real-')), {
@@ -67,8 +71,8 @@ try {
   ok('the real popup reads the full conversation through the real content script (API path)');
 
   // ---- usage gauge from the real usage endpoint
-  await popup.getByText('33% used').waitFor({ timeout: 10_000 });
-  await popup.getByText('24% used').waitFor();
+  await popup.getByRole('progressbar', { name: '5-Hour Limit used' }).and(popup.locator('[aria-valuenow="33"]')).waitFor({ timeout: 10_000 });
+  await popup.getByRole('progressbar', { name: 'Weekly Limit used' }).and(popup.locator('[aria-valuenow="24"]')).waitFor({ timeout: 10_000 });
   ok('the gauge shows 33% / 24% from the usage endpoint, stored in real chrome.storage');
 
   // ---- exports
@@ -94,12 +98,12 @@ try {
   const COMPLETION = `/api/organizations/${ORG}/chat_conversations/${CID}/completion`;
   fake.state.completion = { status: 200, contentType: 'text/event-stream', body: `event: message_limit\ndata: ${JSON.stringify({ type: 'message_limit', message_limit: { type: 'within_limit', windows: { '5h': { status: 'within_limit', resets_at: soon(30), utilization: 0.5 }, '7d': { status: 'within_limit', resets_at: soon(2 * 24 * 60), utilization: 0.25 } } } })}\n\n` };
   await chat.evaluate((u) => fetch(u, { method: 'POST' }).then((r) => r.text()), COMPLETION);
-  await popup.getByText('50% used').waitFor({ timeout: 10_000 });
+  await popup.getByRole('progressbar', { name: '5-Hour Limit used' }).and(popup.locator('[aria-valuenow="50"]')).waitFor({ timeout: 10_000 });
   ok('an SSE message_limit event seen in the page updates the gauge live');
 
   fake.state.completion = { status: 200, contentType: 'text/event-stream', body: 'data: {}\n\n', headers: { 'anthropic-ratelimit-unified-5h-utilization': '0.71', 'anthropic-ratelimit-unified-5h-reset': String(soon(50)), 'anthropic-ratelimit-unified-5h-status': 'allowed_warning' } };
   await chat.evaluate((u) => fetch(u, { method: 'POST' }).then((r) => r.text()), COMPLETION);
-  await popup.getByText('71% used').waitFor({ timeout: 10_000 });
+  await popup.getByRole('progressbar', { name: '5-Hour Limit used' }).and(popup.locator('[aria-valuenow="71"]')).waitFor({ timeout: 10_000 });
   ok('rate-limit response headers update the gauge');
 
   fake.state.completion = { status: 429, contentType: 'application/json', headers: { 'retry-after': '900' }, body: JSON.stringify({ type: 'error', error: { type: 'rate_limit_error', message: JSON.stringify({ type: 'exceeded_limit' }) } }) };
@@ -111,7 +115,7 @@ try {
   const RPC = '/claudeai-rpc/anthropic.bard.api.v1alpha.ConversationService';
   await chat.evaluate((u) => fetch(u, { method: 'POST' }).then((r) => r.arrayBuffer()), `${RPC}/PerformAction`);
   await chat.evaluate((u) => fetch(u, { method: 'POST' }).then((r) => r.arrayBuffer()), `${RPC}/StreamTimeline`);
-  await popup.getByText('61% used').waitFor({ timeout: 10_000 });
+  await popup.getByRole('progressbar', { name: '5-Hour Limit used' }).and(popup.locator('[aria-valuenow="61"]')).waitFor({ timeout: 10_000 });
   ok('the newer protobuf stream format updates the gauge');
 
   // a conversation that merely TALKS about limits must not move the gauge (the watcher reads banners, never messages)
@@ -128,13 +132,13 @@ try {
   });
   await chat.waitForTimeout(1500);
   const bodyText = await popup.locator('.gauge').textContent();
-  assert.match(bodyText, /61% used/);
+  assert.match(bodyText, /61%/);
   assert.doesNotMatch(bodyText, /limit reached/);
   await chat.evaluate(() => { document.getElementById('fp-a')?.remove(); document.getElementById('fp-b')?.remove(); }); // leave the page as it was
   ok('limit-sounding text inside conversation messages does not move the gauge');
 
   await chat.evaluate(() => { const d = document.createElement('div'); d.setAttribute('role', 'alert'); d.textContent = "You've hit your weekly limit. Resets Friday 9:00 AM"; document.body.append(d); });
-  await popup.getByText(/100% used · limit reached/).first().waitFor({ timeout: 10_000 });
+  await popup.getByText(/100% · limit reached/).first().waitFor({ timeout: 10_000 });
   ok('the banner watcher catches a limit message injected into the real page');
 
   const pdf = await dl('PDF');
@@ -145,6 +149,16 @@ try {
   await axeClean(popup, 'popup');
   ok('the real popup passes axe-core WCAG A/AA in light and dark mode');
 
+  await popup.getByRole('radio', { name: 'Markdown', exact: true }).click();
+  const [viewer] = await Promise.all([
+    ctx.waitForEvent('page', { timeout: 10_000 }),
+    popup.getByRole('button', { name: 'Preview', exact: true }).click(),
+  ]);
+  await viewer.getByRole('button', { name: 'Download file' }).waitFor({ timeout: 10_000 });
+  await axeClean(viewer, 'Markdown viewer');
+  await viewer.close();
+  ok('the Markdown preview opens and passes axe-core WCAG A/AA in light and dark mode');
+
   // ---- on-page button
   const [fab] = await Promise.all([chat.waitForEvent('download'), chat.locator('#cce-fab-host button').click()]);
   assert.equal(strip(readFileSync(await fab.path(), 'utf8')), strip(apiGolden));
@@ -153,16 +167,46 @@ try {
   // ---- switching tracking off reaches the page world
   await popup.locator('summary', { hasText: 'Settings' }).click();
   await popup.getByRole('switch', { name: /Usage tracking/ }).uncheck();
+  await chat.waitForFunction(() => document.documentElement.getAttribute('data-cce-limits') === 'cache');
+  const countUsage = () => fake.state.requests.filter((url) => url.endsWith('/usage')).length;
+  const usageBefore = countUsage();
+  await popup.getByRole('button', { name: 'Reload chat' }).click();
+  await popup.locator('.chat').getByText(/7 messages/).waitFor();
+  assert.equal(countUsage(), usageBefore, 'cache-only mode must not fetch usage');
+  await popup.getByRole('switch', { name: /Cache timer/ }).uncheck();
   await chat.waitForFunction(() => document.documentElement.getAttribute('data-cce-limits') === 'off', null, { timeout: 10_000 });
   await popup.getByRole('switch', { name: /Usage tracking/ }).check();
+  await chat.waitForFunction(() => document.documentElement.getAttribute('data-cce-limits') === 'on');
+  await popup.getByRole('switch', { name: /Cache timer/ }).check();
   ok('turning tracking off in the popup flips the switch in the page (real storage.onChanged)');
 
   // ---- API failure falls back to the page and surfaces completeness banner
+  await popup.getByRole('button', { name: 'Save chat to Local vault' }).click();
+  await popup.getByText(/Saved to Local vault/).waitFor();
   fake.state.apiMode = 'fail';
   await popup.getByRole('button', { name: 'Reload chat' }).click();
   await popup.getByText(/from page/).waitFor({ timeout: 10_000 });
   await popup.getByText(/Export may be incomplete/).waitFor();
   await popup.locator('.chat').getByText(/4 messages/).waitFor();
+  await popup.getByRole('button', { name: 'Save partial copy to Local vault' }).click();
+  await popup.getByText(/Saved to Local vault .*partial copy/).waitFor();
+  const vaultRows = () => popup.evaluate(async () => {
+    const db = await new Promise((done) => {
+      const req = indexedDB.open('cce-vault');
+      req.onsuccess = () => done(req.result);
+    });
+    try {
+      return await new Promise((done) => {
+        const req = db.transaction('convs').objectStore('convs').getAll();
+        req.onsuccess = () => done(req.result.map((row) => [row.id, row.conversation.messages.length]));
+      });
+    } finally { db.close(); }
+  });
+  const rows = await vaultRows();
+  assert.equal(rows.length, 2);
+  assert.equal(rows.find(([id]) => id === CID)[1], 7);
+  assert.equal(rows.find(([id]) => id !== CID)[1], 4);
+  ok('a page fallback saves separately and preserves the original API record');
   const fb = await dl('Markdown');
   assert.equal(strip(fb.data.toString('utf8')), strip(domGolden));
   ok('when the API fails the real extension falls back to the page and says so');
@@ -171,6 +215,11 @@ try {
   // ===================================================================== bulk export, vault, integrations
   const vaultPage = await ctx.newPage();
   await vaultPage.goto(`chrome-extension://${extId}/vault.html`);
+  await vaultPage.getByRole('tab', { name: /Vault/ }).click();
+  await vaultPage.getByRole('button', { name: 'Clear vault' }).click();
+  await vaultPage.getByRole('button', { name: 'Click again to erase everything' }).click();
+  await vaultPage.getByRole('tab', { name: /Vault\s*0/ }).waitFor();
+  await vaultPage.getByRole('tab', { name: 'Claude.ai' }).click();
   await vaultPage.getByRole('button', { name: 'Load conversations' }).click();
   await vaultPage.locator('tbody tr').nth(2).waitFor({ timeout: 15_000 });
   assert.equal(await vaultPage.locator('tbody tr').count(), 3);
@@ -182,13 +231,51 @@ try {
   await vaultPage.getByLabel('Filter by title').fill('rust');
   assert.equal(await vaultPage.locator('tbody tr').count(), 1);
   await vaultPage.getByLabel('Filter by title').fill('');
+  await vaultPage.getByRole('button', { name: 'Select all shown' }).click();
+  await vaultPage.getByLabel('Also save to the vault').uncheck();
+  await vaultPage.getByLabel('Export format', { exact: true }).selectOption('json');
+  await vaultPage.getByLabel('Pause between requests').selectOption('1000');
+  await vaultPage.getByRole('button', { name: 'Export selected as ZIP' }).click();
+  await vaultPage.getByText(/1 of 3/).first().waitFor();
+  await vaultPage.getByRole('button', { name: 'Cancel', exact: true }).click();
+  const restart = vaultPage.getByRole('button', { name: 'Restart all (3)' });
+  await restart.waitFor();
+  await vaultPage.reload();
+  await restart.waitFor();
+  assert.equal(await vaultPage.getByRole('button', { name: 'Export completed' }).count(), 0);
+  const [restarted] = await Promise.all([vaultPage.waitForEvent('download'), restart.click()]);
+  const entries = Object.entries(unzipSync(new Uint8Array(readFileSync(await restarted.path()))));
+  const restoredIds = entries.filter(([p]) => p.endsWith('.json') && !p.endsWith('/manifest.json')).map(([, bytes]) => JSON.parse(strFromU8(bytes)).id);
+  assert.deepEqual(restoredIds.sort(), [CID, ...EXTRA.map((x) => x.id)].sort());
+  assert.deepEqual(await vaultRows(), []);
+  ok('an interrupted unsaved export restarts all chats and keeps the vault empty');
+  await vaultPage.getByRole('button', { name: 'Load conversations' }).click();
   await vaultPage.getByLabel('Pause between requests').selectOption('300');
 
   const zip = async (format, button = 'Export selected as ZIP') => {
-    await vaultPage.getByLabel('Export format').selectOption({ label: format });
-    const [d] = await Promise.all([vaultPage.waitForEvent('download', { timeout: 30_000 }), vaultPage.getByRole('button', { name: button }).first().click()]);
+    const panel = vaultPage.getByRole('tabpanel');
+    await panel.getByRole('combobox', { name: /export format/i }).selectOption({ label: format });
+    const [d] = await Promise.all([vaultPage.waitForEvent('download', { timeout: 30_000 }), panel.getByRole('button', { name: button }).click()]);
     return Object.fromEntries(Object.entries(unzipSync(new Uint8Array(readFileSync(await d.path())))).map(([k, v]) => [k, strFromU8(v)]));
   };
+  await vaultPage.getByRole('button', { name: 'Select all shown' }).click();
+  // A durable checkpoint must include chats from before AND after the reload.
+  await vaultPage.getByLabel('Export format', { exact: true }).selectOption('json');
+  await vaultPage.getByLabel('Pause between requests').selectOption('1000');
+  await vaultPage.getByRole('button', { name: 'Export selected as ZIP' }).click();
+  await vaultPage.getByText(/1 of 3/).first().waitFor();
+  await vaultPage.getByRole('button', { name: 'Cancel', exact: true }).click();
+  const resume = vaultPage.getByRole('button', { name: 'Resume (2)' });
+  await resume.waitFor();
+  await vaultPage.reload();
+  const [resumed] = await Promise.all([vaultPage.waitForEvent('download'), resume.click()]);
+  const files = Object.entries(unzipSync(new Uint8Array(readFileSync(await resumed.path()))));
+  const archived = files.filter(([p]) => p.endsWith('.json') && !p.endsWith('/manifest.json')).map(([, bytes]) => JSON.parse(strFromU8(bytes)).id);
+  assert.deepEqual(archived.sort(), [CID, ...EXTRA.map((x) => x.id)].sort());
+  assert.equal((await vaultRows()).length, 3);
+  ok('saved jobs resume from the checkpoint and include earlier chats');
+  await vaultPage.getByRole('button', { name: 'Load conversations' }).click();
+  await vaultPage.getByLabel('Pause between requests').selectOption('300');
   await vaultPage.getByRole('button', { name: 'Select all shown' }).click();
   const obs = await zip('Obsidian vault');
   const notes = Object.keys(obs).filter((k) => k.includes('/Claude Archive/') && !k.endsWith('Claude Index.md'));
@@ -219,7 +306,7 @@ try {
 
   // vault: save, search, sync-only-changed, offline export
   await vaultPage.getByRole('button', { name: 'Save selected to vault' }).click();
-  await vaultPage.getByRole('tab', { name: /Vault \(3\)/ }).waitFor({ timeout: 30_000 });
+  await vaultPage.getByRole('tab', { name: /Vault\s*3/ }).waitFor({ timeout: 30_000 });
   await vaultPage.getByRole('button', { name: /Select new & changed \(0\)/ }).waitFor();
   fake.state.updated[EXTRA[0].id] = '2026-12-09T00:00:00Z';
   await vaultPage.getByRole('button', { name: 'Reload conversations' }).click();
@@ -279,11 +366,41 @@ try {
   ok(`a big export is split into numbered ZIP parts (${parts.length} parts, part-N-of-${parts.length})`);
 
   await vaultPage.getByRole('button', { name: 'Delete' }).first().click();
-  await vaultPage.getByRole('tab', { name: /Vault \(2\)/ }).waitFor();
+  await vaultPage.getByRole('tab', { name: /Vault\s*2/ }).waitFor();
   await vaultPage.getByRole('button', { name: 'Clear vault' }).click();
   await vaultPage.getByRole('button', { name: 'Click again to erase everything' }).click();
-  await vaultPage.getByRole('tab', { name: /Vault \(0\)/ }).waitFor();
-  ok('deleting and clearing the vault work');
+  await vaultPage.getByRole('tab', { name: /Vault\s*0/ }).waitFor();
+  await vaultPage.reload();
+  await vaultPage.getByRole('tab', { name: /Vault/ }).click();
+  await vaultPage.getByText(/Your vault is empty/).waitFor();
+  assert.equal(await vaultPage.getByRole('region', { name: 'Resumable exports' }).count(), 0);
+  ok('deleting and clearing the vault also removes unfinished jobs');
+
+  // Simulate storage exhaustion at the second import transaction, without filling the disk.
+  const imports = Array.from({ length: 26 }, (_, i) => ({
+    ...JSON.parse(fx('api-conversation.json')), uuid: `test-${i}`, name: `Restored ${i}`,
+  }));
+  await vaultPage.locator('input[type=file]').setInputFiles({
+    name: 'restore.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(imports)),
+  });
+  await vaultPage.evaluate(() => {
+    const transaction = IDBDatabase.prototype.transaction;
+    let writes = 0;
+    IDBDatabase.prototype.transaction = function (...args) {
+      if (args[1] === 'readwrite' && ++writes === 2) {
+        IDBDatabase.prototype.transaction = transaction;
+        throw new DOMException('Simulated quota limit', 'QuotaExceededError');
+      }
+      return transaction.apply(this, args);
+    };
+  });
+  await vaultPage.getByRole('button', { name: 'Import 26 conversations' }).click();
+  await vaultPage.getByRole('status').filter({ hasText: /25 saved, 1 remaining/ }).waitFor();
+  await vaultPage.getByRole('tab', { name: /Vault\s*25/ }).waitFor();
+  await vaultPage.getByRole('button', { name: 'Import 1 conversation', exact: true }).click();
+  await vaultPage.getByRole('tab', { name: /Vault\s*26/ }).waitFor();
+  assert.equal((await vaultRows()).length, 26);
+  ok('a failed second import batch refreshes the count and retries only the remaining conversation');
 
   assert.deepEqual(errors, [], 'no uncaught page errors');
 } finally {

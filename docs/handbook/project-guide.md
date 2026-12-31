@@ -4,7 +4,7 @@ Export **claude.ai** conversations in **13 formats**, move a thread to another A
 
 There is no backend server, no telemetry, no analytics, and nothing uploaded. The extension only communicates with `https://claude.ai` using your existing signed-in session. Production extension bundles are intentionally left **unminified** (`minify: false`) so anyone can audit them.
 
-> **Repository status:** This README describes the current workspace (`package.json` version `0.3.0`, Apache-2.0 license).
+> **Repository status:** This README describes the current workspace (`package.json` version `4.0.0`, Apache-2.0 license).
 
 ---
 
@@ -106,7 +106,7 @@ Implemented in `shared/src/bulk/` and `extension/src/popup/VaultApp.tsx` (full e
 - **Retries & `Retry-After`**: Retries network errors, HTTP `429`, and `5xx` (default 3 retries, exponential backoff base 2 s). Parses numeric-second and HTTP-date `Retry-After` headers onto `ApiError.retryAfterMs`, waiting `min(max(backoff, retryAfter), 120s)`. Never retries hard `4xx` errors (e.g., `404` deleted chats).
 - **Circuit breaker**: Stops early after **5 consecutive failures** (e.g., closed tab, signed out, rate-limit storm) instead of grinding through the remaining list.
 - **Cancellation & reload guard**: `AbortController` cancels cleanly between requests and wakes `sleepAbortable()` immediately; `beforeunload` warns if you try to close the tab mid-run.
-- **Incremental checkpointing & resumable jobs**: Each completed/failed item is immediately persisted to IndexedDB (`jobs` store) via `onItemComplete`. Reloading Vault surfaces unfinished jobs with **Resume**, **Retry failed**, **Export completed**, and **Dismiss**.
+- **Incremental checkpointing & resumable jobs**: Each completed/failed item is immediately persisted to IndexedDB (`jobs` store) via `onItemComplete`. Reloading Vault surfaces unfinished jobs with **Resume**, **Retry failed**, **Export completed**, and **Dismiss**. With saving disabled, **Restart all** fetches the entire selection again.
 - **Deterministic & split ZIPs** (`package.ts`): Built via `fflate` with fixed mtime (`2026-01-01T00:00:00Z`) and sorted paths so identical inputs produce byte-identical ZIPs. Large exports split automatically above `25`, `100`, or `250 MB` estimated thresholds (`...-part-1-of-N.zip`; `?splitKb=6` dev query param forces small splits for testing). Progress reports both `rendering` and `zipping` phases.
 
 ### Local Vault v2, Search & Import/Restore
@@ -125,8 +125,8 @@ Implemented in `shared/src/vault/` using IndexedDB (`cce-vault`, schema version 
   - Metadata-only browsing and `in:title` queries never load message bodies. Text searches narrow candidates via `searchIndex` postings (keeping saturated 1,200-token docs eligible so late words are never missed), then verify exact phrases/snippets in batches of 50.
   - Sort by `Newest`, `Oldest`, `Title`, or `Most messages`; filter by model; paginate with **Show more** (25 results/page).
 - **Sync only what changed**: Compares list `updated_at` against the saved `syncMarker` with 1-second tolerance (`sameInstant()`).
-- **Safe deletion with Undo**: Single or multi-delete snapshots records into an in-memory **10-second Undo** buffer (`putMany` restores original `savedAt` and `syncMarker`). Multi-delete of 10+ records requires two clicks; **Clear vault** requires two clicks.
-- **Import & restore** (`import.ts`): Local `.json` (native `schemaVersion: 1` or single Anthropic conversation), native `.zip` (ignoring `manifest.json`), or Anthropic's official `conversations.json` array. Dry-run preview shows `new`, `newer`, `older/same`, and `invalid` counts with `Keep newer`, `Skip existing`, or `Overwrite all`. Enforces path-traversal rejection and zip limits (10,000 entries, 25 MB/entry, 250 MB total uncompressed).
+- **Safe deletion with Undo**: Single or multi-delete snapshots records into an in-memory **10-second Undo** buffer (`putMany` restores original `savedAt` and `syncMarker`). Multi-delete of 10+ records requires two clicks; **Clear vault** requires two clicks and removes all five stores’ contents, including recovery metadata.
+- **Import & restore** (`import.ts`): Local `.json` (native `schemaVersion: 1` or single Anthropic conversation), native `.zip` (ignoring `manifest.json`), or Anthropic's official `conversations.json` array. Dry-run preview shows `new`, `newer`, `older/same`, and `invalid` counts, duplicate counts and policy skips with `Keep newer`, `Skip existing`, or `Overwrite all`. Enforces path-traversal rejection and zip limits (10,000 entries, 25 MB/entry, 250 MB total uncompressed).
 - **Offline viewing & export**: Export selected vault items with no `claude.ai` tab open, preview inline inside `<iframe sandbox="">`, or open `viewer.html?vaultId=<id>` to switch formats, copy, download, or print offline.
 - **Persistent storage request**: Calls `navigator.storage.persist()` (fire-and-forget so Firefox permission prompts never block exports) and displays disk usage from `navigator.storage.estimate()`.
 
@@ -157,14 +157,14 @@ State rules: 60-second reset jitter tolerance (avoids spurious "new windows"), i
 - **Popup / Side Panel / Sidebar section order** (top to bottom under the header):
   1. **Usage limits (`FuelGauge`)** — always visible first, even when not on a `claude.ai` chat.
   2. **Conversation & Export card** — loading/error notice, `Current conversation` + `Export conversation` on a `claude.ai` chat, or `Open a Claude conversation` on non-`claude.ai` tabs (plus `Latest saved in vault` / `Offline` quick-export card with a recent-chat switcher for up to 15 chats when the Local vault is non-empty).
-  3. **Local vault** — directly below the conversation/export card with live saved count, one-click **Save chat** / **Update** / **Saved** (when on a live chat), and **Open Vault ↗**.
+  3. **Local vault** — directly below the conversation/export card with live saved count, **Save chat** / **Update** / **Saved** for complete API results or **Save copy** for partial results (when on a live chat), and **Open Vault ↗**.
   4. **Diagnostics** — visible only when a live conversation is loaded, above Settings.
   5. **Settings (Preferences)** — always at the bottom.
 - **Format picker + Notion shortcut**: Keyboard-navigable 12-format `FormatPicker` radio group (`Markdown`, `PDF`, `DOCX`, `HTML`, `TXT`, `RTF`, `JSON`, `CSV`, `Context`, `Obsidian`, `RAG`, `LaTeX`, each with a description tooltip) paired with **Download `<Format>`**, **Preview**, and **Copy**. **Notion ZIP ↗** sits in the quick-actions row alongside **Copy for context** and **Budget…**, opening `vault.html?section=live&format=notion` with Notion import pre-selected.
 - **Popup / Side Panel / Sidebar host**: Shared `popup.html` serves as the toolbar popup (396 px), Chrome/Edge `side_panel` (`popup.html?mode=panel`, 3-column grid below 350 px), and Firefox `sidebar_action`. Supports `?tab=claude` to pin to the first `claude.ai` tab for debugging/tests.
 - **Format Viewer** (`viewer.html` / `viewer.tsx`): Opens exports in a new tab with format switching, Copy, Download, Print/Save PDF, inline PDF viewer (native iframe), sandboxed HTML/DOCX reading preview (`sandbox=""`), and HTML source toggle. Receives live conversations via `browser.storage.session` handoff (zero duplicate API call, 60 s expiry, cleaned on read) or reads offline via `?vaultId=<id>` (including from the popup's offline Vault export card).
 - **On-page quick export button**: Optional shadow-DOM **Export MD** floating button shown only on `/chat/<uuid>` routes (SPA route checks via `popstate`, `hashchange`, and 1 s polling). Toasts use isolated shadow DOM.
-- **9 persisted settings** (`extension/src/lib/protocol.ts`): Default format, Appearance (`system` / `light` / `dark`), Filename template (`{date}`, `{time}`, `{title}`, `{model}`, `{id}`, `{messages}` + live preview), Context token budget (`Full`, `8k`–`128k`), Context handoff instructions, Usage tracking kill switch, Quick export button, Include thinking (auto-reloads chat), and Include images & files (opt-in).
+- **11 persisted settings** (`extension/src/lib/protocol.ts`): Default format, Appearance (`system` / `light` / `dark`), Filename template (`{date}`, `{time}`, `{title}`, `{model}`, `{id}`, `{messages}` + live preview), Context token budget (`Full`, `8k`–`128k`), Context handoff instructions, Usage tracking, Cache timer, Cache window, Quick export button, Include thinking (auto-reloads chat), and Include images & files (opt-in).
 - **Theming & accessibility**: Unified `theme.css` uses standard CSS variables + `prefers-color-scheme` + `[data-theme]` (no `light-dark()`, supporting Chrome 114+/Edge 114+), `prefers-reduced-motion: reduce`, `forced-colors: active`, keyboard-navigable format radio group, WCAG 2.2 AA tap targets (`>= 28px`), fixed floating `.toast.visible` feedback, and automated WCAG AA contrast unit tests directly covering the active light and dark palettes (`--chip-bg`, `--hover-tint`, `--surface-subtle`, `--err`, `--spark`).
 
 ---
@@ -243,14 +243,14 @@ ClaudeVault/
 │   ├── e2e/                   # fake-claude.mjs, smoke.mjs, real-chromium.mjs, real-firefox.mjs
 │   ├── manifest/              # base.json + webkit.json + chromium.json / firefox.json / safari.json / orion.json overrides
 │   ├── public/icons/          # icon.svg, theme SVGs, generated 16..128 + light/dark PNGs
-│   ├── scripts/               # build.mjs (multi-target Vite + zip), generate-icons.mjs (Playwright rasterizer)
+│   ├── scripts/               # build.mjs (multi-target Vite + zip), firefox-dependencies.mjs, release-documents.mjs, release-notes.mjs, templates/letterhead.pdf, generate-icons.mjs
 │   ├── src/
 │   │   ├── content/index.ts   # ISOLATED-world RPC handler, bridge receiver, banner watcher, FAB
 │   │   ├── lib/               # bridge.ts, export.ts, messaging.ts, pdf.ts, pdf-document.ts, protocol.ts, storage.ts
 │   │   ├── page/              # interceptor.ts (MAIN-world observer), injector.ts (Safari/Orion loader)
-│   │   └── popup/             # App.tsx, VaultCard.tsx, PopupControls.tsx, FuelGauge.tsx, VaultApp.tsx, LiveTab.tsx, VaultJobsBanner.tsx, ImportPreview.tsx, vaultExport.ts, viewer.tsx, hooks, CSS/HTML
+│   │   └── popup/             # App.tsx, VaultCard.tsx, PopupControls.tsx, FuelGauge.tsx, VaultApp.tsx, LiveTab.tsx, VaultJobsBanner.tsx, ImportPreview.tsx, vaultExport.ts, vaultJobs.ts, viewer.tsx, hooks, CSS/HTML
 │   ├── store-assets/          # icon-300.png (Edge) & icon-512.png (excluded from runtime ZIPs)
-│   └── test/                  # 6 Vitest suites (bridge, manifests, pdf, popup-contrast, popup-layout, storage)
+│   └── test/                  # 8 Vitest suites (bridge, firefox-dependencies, manifests, pdf, popup-contrast, popup-layout, release-documents, storage)
 ├── scripts/
 │   ├── check-versions.mjs     # Verifies all workspace package.json versions (and optional Git tag) match
 │   ├── sanitize-fixture.mjs   # Scrubs personal text, emails & UUIDs from raw JSON/HTML captures
@@ -311,23 +311,25 @@ See [Privacy policy](../policies/privacy.md) for the full policy. Key technical 
 | --- | --- | --- | --- | --- |
 | Google Chrome | `chromium` | 114 | `side_panel` | `chromium-unpacked.zip` (wrapper folder) / `chromium-store.zip` (root manifest) |
 | Microsoft Edge | `chromium` | 114 | `side_panel` | Same Chromium packages as Chrome |
-| Mozilla Firefox | `firefox` | 128 (`world: "MAIN"`) | `sidebar_action` + `theme_icons` | `firefox-unpacked.zip` (wrapper folder) / `firefox.xpi` (root manifest; UUID `gecko.id`, unsigned until AMO-signed) |
+| Mozilla Firefox | `firefox` | 142 | `sidebar_action` + `theme_icons` | `firefox-unpacked.zip` (wrapper folder) / `firefox.xpi` (root manifest; UUID `gecko.id`, unsigned until AMO-signed) |
 | Brave / Opera / Vivaldi / Arc | `chromium` | Chromium 114+ | `side_panel` where supported | `chromium-unpacked.zip` |
 | Apple Safari (WebKit) | `safari` | Safari 16.4+ | Clean MV3 + `injector.js` (no `world: "MAIN"`) | `safari-unpacked.zip` (wrapper folder for Xcode `safari-web-extension-converter`) |
 | Kagi Orion (WebKit) | `orion` | Orion (macOS / iOS) | Clean MV3 + `injector.js` (no `world: "MAIN"`) | `orion.zip` (`manifest.json` at root for **Install from File...**) |
 
-Measured local build outputs (`extension/dist/release/` and `standalone/dist/`):
+Open **About Claude Vault** below Preferences in the popup or side panel to see the installed version and release date. The license and changelog are bundled with the extension. Choose an earlier version from the changelog to read its notes offline.
+
+Approximate local build sizes are shown below. See the [package history](../distribution/browser-packages.md) for exact release sizes and SHA-256 checksums.
 
 | Artifact | Size | Notes |
 | --- | --- | --- |
-| `extension/dist/{chromium,firefox,safari,orion}/` | ~3.91 MB each (unpacked) | Includes unminified JS (`pdf`, `docx`, popup/vault/viewer bundles) + Noto Sans WOFF fonts (~178 KB) |
-| `claude-vault-0.3.0-chromium-unpacked.zip` | ~1,314 KB | Wrapper folder `claude-vault-chromium/` for manual loading in Chrome, Brave and Edge |
-| `claude-vault-0.3.0-chromium-store.zip` | ~1,312 KB | `manifest.json` at ZIP root for Chrome Web Store or Edge Add-ons |
-| `claude-vault-0.3.0-firefox-unpacked.zip` | ~1,314 KB | Wrapper folder `claude-vault-firefox/` for manual `about:debugging` load |
-| `claude-vault-0.3.0-firefox.xpi` | ~1,312 KB | `manifest.json` at ZIP root (permanent UUID `gecko.id`, unsigned until AMO-signed) |
-| `claude-vault-0.3.0-safari-unpacked.zip` | ~1,314 KB | Wrapper folder `claude-vault-safari/` for Xcode `safari-web-extension-converter` |
-| `claude-vault-0.3.0-orion.zip` | ~1,313 KB | `manifest.json` at ZIP root for direct Orion **Install from File...** |
-| `releases/v0.3.0/claude-vault-0.3.0-{chromium-edge,firefox,safari,orion}.zip` | ~1,312–1,313 KB each | Current flat-root packages synced automatically on every build (`pnpm release:build`) |
+| `extension/dist/{chromium,firefox,safari,orion}/` | ~3.95 MiB each (unpacked) | Includes unminified JS (`pdf`, `docx`, popup/vault/viewer bundles) + Noto Sans WOFF fonts (~178 KB) |
+| `claude-vault-4.0.0-chromium-unpacked.zip` | ~1.29 MiB | Wrapper folder `claude-vault-chromium/` for manual loading in Chrome, Brave and Edge |
+| `claude-vault-4.0.0-chromium-store.zip` | ~1.29 MiB | `manifest.json` at ZIP root for Chrome Web Store or Edge Add-ons |
+| `claude-vault-4.0.0-firefox-unpacked.zip` | ~1.29 MiB | Wrapper folder `claude-vault-firefox/` for manual `about:debugging` load |
+| `claude-vault-4.0.0-firefox.xpi` | ~1.29 MiB | `manifest.json` at ZIP root (permanent UUID `gecko.id`, unsigned until AMO-signed) |
+| `claude-vault-4.0.0-safari-unpacked.zip` | ~1.29 MiB | Wrapper folder `claude-vault-safari/` for Xcode `safari-web-extension-converter` |
+| `claude-vault-4.0.0-orion.zip` | ~1.29 MiB | `manifest.json` at ZIP root for direct Orion **Install from File...** |
+| `releases/v4.0.0/claude-vault-4.0.0-{chromium-edge,firefox,safari,orion}.zip` | ~1.29 MiB each | Current flat-root packages synced automatically on every build (`pnpm release:build`) |
 | `standalone/dist/claude-vault.js` | ~95 KB | Unminified console script |
 | `standalone/dist/claude-vault.min.js` | ~59 KB | Minified console script |
 | `standalone/dist/bookmarklet.html` | ~179 KB | Self-contained page with 2 drag-to-bar bookmarklet links |
@@ -345,10 +347,13 @@ corepack enable && pnpm install
 
 pnpm lint            # oxlint --deny-warnings across shared, extension, standalone
 pnpm typecheck       # strict tsc across shared, extension, standalone
-pnpm test            # Vitest unit tests (240 tests: 206 shared, 34 extension)
+pnpm test            # Shared and extension unit tests
 pnpm fixture:replay  # Replay fixtures through parsers, Contract Guard, completeness & golden diffs
-pnpm build           # Build standalone + extension (chromium, edge, firefox, safari, orion, release ZIPs + releases/v0.3.0/*.zip + SHA256SUMS.txt)
-pnpm release:build  # Rebuild 4 targets and sync the shared Chromium and other browser ZIPs
+pnpm build           # Build standalone + extension (chromium, edge, firefox, safari, orion, release ZIPs + releases/v4.0.0/*.zip + SHA256SUMS.txt)
+pnpm release:build  # Rebuild the four ZIPs, complete source tree, release-notes PDF and checksums
+pnpm release:check  # Verify local browser packages, documents and history
+pnpm release:index  # Regenerate the archive index and comparison PDFs
+pnpm version:bump patch --dry-run  # Preview the next patch
 
 # Browser automation (requires Playwright Chromium / Edge / Firefox + geckodriver + openssl)
 pnpm test:e2e        # Shimmed browser test (popup + content + interceptor + axe-core + bookmarklets)
@@ -365,24 +370,7 @@ node extension/scripts/generate-icons.mjs   # Regenerate PNG toolbar & store ico
 
 ## Verification Status
 
-Exact checks run against the **current local workspace** (Node `v26.13.0`, Windows PowerShell):
-
-| Layer | Status | Result |
-| --- | --- | --- |
-| `oxlint --deny-warnings` | **Verified (ran locally)** | Passed — 0 warnings, 0 errors across 114 files (146 rules) |
-| `tsc` (`shared`, `extension`, `standalone`) | **Verified (ran locally)** | Passed — exit code 0 on all three packages |
-| `vitest` (`shared`) | **Verified (ran locally)** | Passed — **14/14 test files, 206/206 tests** |
-| `vitest` (`extension`) | **Verified (ran locally)** | Passed — **6/6 test files, 34/34 tests** (incl. real light & dark WCAG AA contrast, `.primary` hover-flash lock, manifest permission lock, and `.toast.visible` assertion in `popup-layout.test.tsx`) |
-| `scripts/replay-fixture.mjs` | **Verified (ran locally)** | Passed — `api-conversation.json` (7 msgs, `complete`, golden match), `chat-v1.html` (4 msgs, `partial`, golden match) |
-| `extension` 4-target build & ZIP sync | **Verified (ran locally)** | v0.3.0 builds `chromium`, `firefox`, `safari`, and `orion`; Chrome, Brave and Edge share the Chromium package. |
-| Popup headless Chrome visual + `axe-core` check | **Verified (ran locally)** | Passed — **0 WCAG 2.x A/AA violations** in `light live`, `dark live`, `light offline`, and `dark panel 300px offline`; no horizontal overflow at 300 px |
-| `extension/e2e/smoke.mjs` | **Selector fixed** | Line 183 updated from `Open` to `Preview`; requires Playwright Chromium to run end to end |
-| `extension/e2e/real-chromium.mjs` | **Documented, not run in this session** | Requires non-branded Chromium / Playwright Chromium + `openssl` |
-| `extension/e2e/real-firefox.mjs` | **Documented, not run in this session** | Requires Firefox + `geckodriver` + port 443 |
-| Live `claude.ai` API / DOM / `/usage` / banners | **Unverified automatically** | Tests use synthetic fixtures and `fake-claude.mjs`; use Popup **Diagnostics** to confirm on live sessions |
-| Live Notion import | **Unverified** | Bundle is tested structurally only |
-
----
+The v4.0.0 Windows verification used synthetic Claude data. The [testing guide](testing.md) covers the unit, fixture and browser suites. Live Claude responses, Notion import, Safari conversion and Orion installation require separate verification. See the [browser package record](../distribution/browser-packages.md) for local sizes and hashes.
 
 ## Known Limitations & Placeholders
 

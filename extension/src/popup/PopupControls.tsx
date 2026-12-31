@@ -96,8 +96,8 @@ export function SettingsPanel({ settings, update, onReset, filename, panelRef }:
         </div>
         <small className="muted">Preview <code>{filename}</code></small>
       </div>
-      <Toggle title="Usage tracking" description="Show the five-hour and weekly indicators." checked={settings.limitTracking} onChange={(value) => update('limitTracking', value)} />
-      <Toggle title="Cache timer" description="Show an estimated timer for each chat on Claude and in the popup." checked={settings.cacheTimer} onChange={(value) => update('cacheTimer', value)} />
+      <Toggle title="Usage tracking" description="Fetch and record account usage for the five-hour and weekly indicators." checked={settings.limitTracking} onChange={(value) => update('limitTracking', value)} />
+      <Toggle title="Cache timer" description="Remember the latest send time per chat, even when usage tracking is off." checked={settings.cacheTimer} onChange={(value) => update('cacheTimer', value)} />
       {settings.cacheTimer && <div className="select-row"><label htmlFor="cache-window">Estimated cache window</label>
         <select id="cache-window" value={settings.cacheWindowMinutes} onChange={(event) => update('cacheWindowMinutes', event.target.value === '60' ? 60 : 5)}>
           <option value={5}>5 minutes</option><option value={60}>1 hour</option>

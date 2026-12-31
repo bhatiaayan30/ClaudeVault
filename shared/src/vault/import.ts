@@ -3,7 +3,8 @@
 import { strFromU8, unzipSync } from 'fflate';
 import { conversationFromApi } from '../api/conversation';
 import type { ApiConversation } from '../api/types';
-import { SCHEMA_VERSION, type Conversation } from '../types';
+import { SCHEMA_VERSION, type Conversation, type Message, type MessageAttachment } from '../types';
+import { refreshTokenEstimates } from './utils';
 import { sameInstant, vaultId, type VaultMeta } from './idb';
 
 export type ImportSourceKind = 'cce-json' | 'cce-zip' | 'anthropic-export';
@@ -17,6 +18,7 @@ export interface ImportCandidate {
 export interface ImportParseResult {
   sourceKind: ImportSourceKind;
   valid: ImportCandidate[];
+  duplicates?: number;
   invalid: Array<{ ref: string; reason: string }>;
 }
 
@@ -32,63 +34,83 @@ const MAX_TOTAL_BYTES = 250 * 1024 * 1024;
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
-function isNativeConversation(v: unknown): v is Conversation {
-  return (
-    isObj(v) &&
-    v.schemaVersion === SCHEMA_VERSION &&
-    typeof v.title === 'string' &&
-    Array.isArray(v.messages) &&
-    v.messages.every((m) => isObj(m) && (m.role === 'user' || m.role === 'assistant') && typeof m.markdown === 'string')
-  );
+const optionalString = (v: unknown): v is string | undefined => v === undefined || typeof v === 'string';
+
+function isAttachment(a: unknown): a is MessageAttachment {
+  return isObj(a) && typeof a.name === 'string'
+    && (a.kind === 'image' || a.kind === 'file' || a.kind === 'attachment')
+    && (a.status === 'inline' || a.status === 'bundled' || a.status === 'unavailable')
+    && [a.id, a.sourceUrl, a.extractedText, a.mimeType, a.bundlePath, a.reason].every(optionalString)
+    && (a.sizeBytes === undefined || Number.isFinite(a.sizeBytes));
 }
 
-function isAnthropicConversation(v: unknown): v is ApiConversation {
-  return isObj(v) && Array.isArray(v.chat_messages);
+function isMessage(m: unknown): m is Omit<Message, 'index' | 'tokenEstimate'> {
+  return isObj(m) && (m.role === 'user' || m.role === 'assistant') && typeof m.markdown === 'string'
+    && optionalString(m.createdAt)
+    && Array.isArray(m.links) && m.links.every((x) => typeof x === 'string')
+    && Array.isArray(m.codeBlocks) && m.codeBlocks.every((x) => isObj(x) && typeof x.code === 'string' && typeof x.language === 'string')
+    && Array.isArray(m.artifacts) && m.artifacts.every((x) => isObj(x) && typeof x.title === 'string'
+      && optionalString(x.language) && optionalString(x.content)
+      && (x.kind === undefined || x.kind === 'artifact' || x.kind === 'file' || x.kind === 'widget'))
+    && (m.attachments === undefined || (Array.isArray(m.attachments) && m.attachments.every(isAttachment)));
 }
 
-function parseJsonPayload(parsed: unknown, ref: string, now: Date): { kind: ImportSourceKind; valid: ImportCandidate[]; invalid: Array<{ ref: string; reason: string }> } {
+function nativeConversation(v: Record<string, unknown>, now: Date): Conversation | null {
+  const { schemaVersion, title, url, id, model, createdAt, updatedAt, exportedAt, messages, source } = v;
+  if (schemaVersion !== SCHEMA_VERSION || typeof title !== 'string' || typeof url !== 'string'
+    || !optionalString(id) || !optionalString(model) || !optionalString(createdAt) || !optionalString(updatedAt)
+    || !optionalString(exportedAt) || !Array.isArray(messages) || !messages.length || !messages.every(isMessage)
+    || !isObj(source)) return null;
+  const { kind, parserId, parserVersion } = source;
+  if ((kind !== 'api' && kind !== 'dom' && kind !== 'dom+api')
+    || typeof parserId !== 'string' || typeof parserVersion !== 'string') return null;
+  // Deterministic JSON exports may omit exportedAt. Recompute all local estimates.
+  return refreshTokenEstimates({
+    schemaVersion, title, url, id, model, createdAt, updatedAt, exportedAt: exportedAt ?? now.toISOString(),
+    source: { kind, parserId, parserVersion }, tokenEstimate: 0,
+    messages: messages.map((m, index) => ({ ...m, index, tokenEstimate: 0 })),
+  });
+}
+
+function parseJsonPayload(parsed: unknown, ref: string, now: Date) {
   const valid: ImportCandidate[] = [];
-  const invalid: Array<{ ref: string; reason: string }> = [];
-
-  if (Array.isArray(parsed)) {
-    parsed.forEach((item, i) => {
-      const label = `${ref}[${i}]`;
-      if (isAnthropicConversation(item)) {
-        try {
-          const url = typeof item.uuid === 'string' ? `https://claude.ai/chat/${item.uuid}` : '';
-          const conv = conversationFromApi(item, { url, now }).conversation;
-          if (!conv.messages.length) {
-            invalid.push({ ref: label, reason: 'Conversation has no visible messages.' });
-            return;
-          }
-          valid.push({ id: vaultId(conv), conversation: conv });
-        } catch (e) {
-          invalid.push({ ref: label, reason: e instanceof Error ? e.message : String(e) });
-        }
-      } else if (isNativeConversation(item)) {
-        valid.push({ id: vaultId(item), conversation: item });
+  const invalid: ImportParseResult['invalid'] = [];
+  let kind: ImportSourceKind = 'cce-json';
+  const rows = Array.isArray(parsed) ? parsed : [parsed];
+  for (const [i, item] of rows.entries()) {
+    const label = Array.isArray(parsed) ? `${ref}[${i}]` : ref;
+    try {
+      if (!isObj(item)) throw new Error('Expected a conversation object.');
+      let conversation: Conversation | null;
+      if (Array.isArray(item.chat_messages)) {
+        kind = 'anthropic-export';
+        const url = typeof item.uuid === 'string' ? `https://claude.ai/chat/${item.uuid}` : '';
+        conversation = conversationFromApi(item as ApiConversation, { url, now }).conversation;
       } else {
-        invalid.push({ ref: label, reason: 'Unrecognized conversation object shape.' });
+        conversation = nativeConversation(item, now);
       }
-    });
-    return { kind: 'anthropic-export', valid, invalid };
+      if (!conversation) throw new Error('Incomplete or unsupported conversation record.');
+      if (!conversation.messages.length) throw new Error('Conversation has no visible messages.');
+      valid.push({ id: vaultId(conversation), conversation });
+    } catch (e) {
+      invalid.push({ ref: label, reason: e instanceof Error ? e.message : String(e) });
+    }
   }
+  return { kind, valid, invalid };
+}
 
-  if (isNativeConversation(parsed)) {
-    valid.push({ id: vaultId(parsed), conversation: parsed });
-    return { kind: 'cce-json', valid, invalid };
+function distinctCandidates(sourceKind: ImportSourceKind, rows: ImportCandidate[], invalid: ImportParseResult['invalid']): ImportParseResult {
+  const winners = new Map<string, ImportCandidate>();
+  const timestamp = (c: Conversation) => {
+    const t = Date.parse(c.updatedAt ?? c.createdAt ?? '');
+    return Number.isFinite(t) ? t : -Infinity;
+  };
+  for (const row of rows) {
+    const prev = winners.get(row.id);
+    // Prefer known, newer timestamps. Keep the first record on ties.
+    if (!prev || timestamp(row.conversation) > timestamp(prev.conversation)) winners.set(row.id, row);
   }
-
-  if (isAnthropicConversation(parsed)) {
-    const url = typeof parsed.uuid === 'string' ? `https://claude.ai/chat/${parsed.uuid}` : '';
-    const conv = conversationFromApi(parsed, { url, now }).conversation;
-    if (!conv.messages.length) invalid.push({ ref, reason: 'Conversation has no visible messages.' });
-    else valid.push({ id: vaultId(conv), conversation: conv });
-    return { kind: 'anthropic-export', valid, invalid };
-  }
-
-  invalid.push({ ref, reason: 'Not a Claude Vault conversation JSON or Anthropic conversations.json export.' });
-  return { kind: 'cce-json', valid, invalid };
+  return { sourceKind, valid: [...winners.values()], invalid, duplicates: rows.length - winners.size };
 }
 
 /**
@@ -105,7 +127,7 @@ export function parseImportFile(filename: string, bytes: Uint8Array, now: Date =
       return { sourceKind: 'cce-json', valid: [], invalid: [{ ref: filename, reason: 'File is not valid JSON.' }] };
     }
     const res = parseJsonPayload(parsed, filename, now);
-    return { sourceKind: res.kind, valid: res.valid, invalid: res.invalid };
+    return distinctCandidates(res.kind, res.valid, res.invalid);
   }
 
   if (!lower.endsWith('.zip')) {
@@ -154,7 +176,6 @@ export function parseImportFile(filename: string, bytes: Uint8Array, now: Date =
 
   const valid: ImportCandidate[] = [];
   const invalid: Array<{ ref: string; reason: string }> = [];
-  const seen = new Set<string>();
   let actualTotalBytes = 0;
 
   for (const [entry, data] of Object.entries(files)) {
@@ -173,18 +194,14 @@ export function parseImportFile(filename: string, bytes: Uint8Array, now: Date =
       continue;
     }
     const res = parseJsonPayload(parsed, entry, now);
-    for (const c of res.valid) {
-      if (seen.has(c.id)) continue;
-      seen.add(c.id);
-      valid.push(c);
-    }
-    invalid.push(...res.invalid);
+    for (const row of res.valid) valid.push(row);
+    for (const issue of res.invalid) invalid.push(issue);
   }
 
   if (!valid.length && !invalid.length) {
     invalid.push({ ref: filename, reason: 'No conversation JSON files found inside this ZIP.' });
   }
-  return { sourceKind: 'cce-zip', valid, invalid };
+  return distinctCandidates('cce-zip', valid, invalid);
 }
 
 function isNewerThan(candidate: Conversation, existing: VaultMeta): boolean {

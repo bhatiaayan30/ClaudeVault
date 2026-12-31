@@ -39,8 +39,13 @@ declare global {
   let pendingSends: number[] = [];
   const prunePending = (now: number) => { pendingSends = pendingSends.filter((t) => now - t < PENDING_TTL_MS); };
 
-  const post = (payload: InterceptorMessage): void => window.postMessage({ source: BRIDGE_SOURCE, v: 1, payload }, window.location.origin);
-  const enabled = (): boolean => document.documentElement?.getAttribute('data-cce-limits') !== 'off';
+  const mode = () => document.documentElement?.getAttribute('data-cce-limits');
+  const enabled = (): boolean => mode() === 'on' || mode() === 'cache';
+  const post = (payload: InterceptorMessage): void => {
+    const active = mode();
+    if (active !== 'on' && !(active === 'cache' && payload.type === 'sent')) return;
+    window.postMessage({ source: BRIDGE_SOURCE, v: 1, payload: active === 'on' ? payload : { type: 'sent' } }, window.location.origin);
+  };
 
   function classify(rawUrl: string, method: string): Kind | null {
     let u: URL;
@@ -65,6 +70,7 @@ declare global {
     for (;;) {
       const { done, value } = await reader.read();
       if (done || !value) return;
+      if (mode() !== 'on') { void reader.cancel().catch(() => undefined); return; }
       total += value.length;
       onChunk(value);
       if (total > 8 * 1024 * 1024) {
@@ -79,24 +85,46 @@ declare global {
     if (s) post({ type: 'signal', signal: withRetryAfter(s, retryAfter, Date.now()) });
   };
 
-  const signalFromHeaders = (get: (name: string) => string | null): void => {
-    const s = parseLimitHeaders(get, Date.now());
-    if (s) post({ type: 'signal', signal: s });
-  };
+  // Keep the send and its first available reading in one storage write.
+  // A successful response with no body or limits still counts once.
+  async function observeCompletion(res: Response): Promise<void> {
+    const header = parseLimitHeaders((n) => res.headers.get(n), Date.now());
+    let counted = !!header;
+    if (header) post({ type: 'sent', signal: header });
+    const sse = new SseLimitScanner();
+    try {
+      await pump(res.clone(), (chunk) => {
+        const signals = sse.push(chunk, Date.now());
+        if (!counted) {
+          counted = true;
+          post({ type: 'sent', signal: signals.shift() });
+        }
+        for (const signal of signals) post({ type: 'signal', signal });
+      });
+    } finally {
+      if (!counted) post({ type: 'sent' });
+    }
+  }
 
   function handleFetch(kind: Kind, res: Response): void {
-    signalFromHeaders((n) => res.headers.get(n));
+    if (mode() !== 'on') {
+      // Cache-only mode needs a send timestamp, never usage payloads or stream contents.
+      if (res.ok && (kind === 'completion' || kind === 'perform')) post({ type: 'sent' });
+      return;
+    }
+    if (res.ok && kind === 'completion') {
+      void observeCompletion(res).catch(() => undefined);
+      return;
+    }
+    const header = parseLimitHeaders((n) => res.headers.get(n), Date.now());
+    if (header) post({ type: 'signal', signal: header });
     if (res.status === 429) {
       const retryAfter = res.headers.get('retry-after');
       void res.clone().text().then((t) => signalFrom429(t, retryAfter)).catch(() => undefined);
       return;
     }
     if (!res.ok) return;
-    if (kind === 'completion') {
-      post({ type: 'sent' });
-      const sse = new SseLimitScanner();
-      void pump(res.clone(), (c) => sse.push(c, Date.now()).forEach((signal) => post({ type: 'signal', signal }))).catch(() => undefined);
-    } else if (kind === 'perform') {
+    if (kind === 'perform') {
       const now = Date.now();
       prunePending(now);
       pendingSends.push(now);
@@ -105,9 +133,7 @@ declare global {
       let counted = false;
       void pump(res.clone(), (c) => {
         const now = Date.now();
-        for (const r of connect.push(c, now)) {
-          post({ type: 'signal', signal: r.signal });
-        }
+        const frames = connect.push(c, now);
         // A successful reply may contain no limit frame. Count each observed
         // send once independently so local estimates still work on Free.
         if (connect.hasReply && !counted) {
@@ -115,9 +141,10 @@ declare global {
           if (pendingSends.length) {
             pendingSends.shift();
             counted = true;
-            post({ type: 'sent' });
+            post({ type: 'sent', signal: frames.shift()?.signal });
           }
         }
+        for (const { signal } of frames) post({ type: 'signal', signal });
       }).catch(() => undefined);
     } else if (kind === 'usage') {
       void res.clone().json().then((j: unknown) => {
@@ -153,12 +180,14 @@ declare global {
   proto.send = function (this: TaggedXhr, body?: Document | XMLHttpRequestBodyInit | null): void {
     try {
       const meta = this.__cce;
-      const kind = meta && enabled() ? classify(meta.url, meta.method) : null;
+      const kind = meta && mode() === 'on' ? classify(meta.url, meta.method) : null;
       if (kind) {
         this.addEventListener('loadend', () => {
           try {
+            if (mode() !== 'on') return;
             const text = this.responseType === '' || this.responseType === 'text' ? this.responseText : '';
-            signalFromHeaders((n) => this.getResponseHeader(n));
+            const signal = parseLimitHeaders((n) => this.getResponseHeader(n), Date.now());
+            if (signal) post({ type: 'signal', signal });
             if (this.status === 429) signalFrom429(text, this.getResponseHeader('retry-after'));
             else if (kind === 'usage' && this.status === 200) {
               const s = parseUsageEndpoint(JSON.parse(text));

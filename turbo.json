@@ -4,10 +4,10 @@
   "globalPassThroughEnv": ["CHROME_PATH", "HEADED", "FIREFOX_BIN", "GECKODRIVER", "FAKE_PORT"],
   "tasks": {
     "build": { "dependsOn": ["^build"], "outputs": ["dist/**"] },
-    "@claude-vault/extension#build": { "dependsOn": ["^build"], "outputs": ["dist/**", "$TURBO_ROOT$/releases/**"] },
+    "@claude-vault/extension#build": { "dependsOn": ["^build"], "cache": false },
     "typecheck": {},
     "test": {},
     "test:e2e": { "cache": false },
-    "test:real": { "cache": false, "dependsOn": ["build"] }
+    "test:real": { "cache": false }
   }
 }

@@ -19,27 +19,45 @@
 //   claude-vault-<v>-firefox.zip
 //   claude-vault-<v>-safari.zip
 //   claude-vault-<v>-orion.zip
+//   structure.md and claude-vault-<v>-release-notes.pdf (full builds)
+//   SHA256SUMS.txt
 import { build } from 'vite';
 import react from '@vitejs/plugin-react';
+import { firefoxDependencies } from './firefox-dependencies.mjs';
+import { changelogVersions, guardBuild, guide, nextVersion, read, rejectLinks, workspaceVersion } from '../../scripts/versions.mjs';
+import { indexFiles } from './release-index.mjs';
+import { releaseEntry } from './release-notes.mjs';
+import { releaseDocuments } from './release-documents.mjs';
+import { checkRelease } from './release-check.mjs';
+import { checksums, flatName, folder, publish, releaseFiles, storeDir, storeNames, targets as ALL } from './release-files.mjs';
+import { planVersion, updateRecords } from './release-plan.mjs';
 import { zipSync } from 'fflate';
-import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+// Rolldown emits module paths relative to the process directory in readable bundles.
+// Use the same paths for workspace, direct script and release builds.
+process.chdir(root);
 const repoRoot = resolve(root, '..');
-const { version } = JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf8'));
-const ALL = ['chromium', 'firefox', 'safari', 'orion'];
+const current = workspaceVersion(repoRoot);
+const args = process.argv.slice(2).filter((arg) => arg !== '--');
+const bump = args[0] === '--bump';
+const indexOnly = args.length === 1 && args[0] === '--index';
+const dryRun = bump && args.includes('--dry-run');
+const values = args.slice(1).filter((arg) => arg !== '--dry-run');
+if (bump && values.length !== 1) throw new Error('Usage: pnpm version:bump patch|minor|major|X.Y.Z [--dry-run]');
+const version = bump ? nextVersion(current, values[0]) : current;
 const aliases = { chrome: 'chromium', brave: 'chromium', edge: 'chromium' };
-const requested = process.argv.slice(2).map((a) => aliases[a] ?? a);
+const requested = bump || indexOnly ? [] : args.map((a) => Object.hasOwn(aliases, a) ? aliases[a] : a);
 for (const target of requested) {
   if (!ALL.includes(target)) throw new Error(`Unknown build target ${target}`);
 }
 const targets = requested.length ? [...new Set(requested)] : [...ALL];
 
 const readJson = (p) => JSON.parse(readFileSync(p, 'utf8'));
-const FIXED_MTIME = new Date('2026-01-01T00:00:00Z'); // reproducible zips
+const FIXED_MTIME = new Date(2026, 0, 1); // ZIP stores local calendar fields without a timezone
 
 function manifestFor(target) {
   const base = readJson(join(root, 'manifest/base.json'));
@@ -72,9 +90,8 @@ function zipDir(dir, prefix = '') {
   return zipSync(files, { level: 9, mtime: FIXED_MTIME });
 }
 
-async function buildTarget(target) {
-  const outDir = join(root, 'dist', target);
-  rmSync(outDir, { recursive: true, force: true });
+async function buildTarget(target, stage, about) {
+  const outDir = join(stage, target);
   const common = {
     configFile: false,
     logLevel: 'warn',
@@ -86,9 +103,10 @@ async function buildTarget(target) {
   await build({
     ...common,
     root: join(root, 'src/popup'),
+    define: { ...common.define, __VAULT_ABOUT__: JSON.stringify(about) },
     base: './',
     publicDir: join(root, 'public'),
-    plugins: [react()],
+    plugins: [react(), target === 'firefox' && firefoxDependencies()],
     build: {
       outDir,
       emptyOutDir: true,
@@ -130,56 +148,115 @@ async function buildTarget(target) {
   }
 
   writeFileSync(join(outDir, 'manifest.json'), JSON.stringify(manifestFor(target), null, 2) + '\n');
+  writeFileSync(join(outDir, 'license.txt'), read(repoRoot, 'LICENSE'));
   return outDir;
 }
 
-const releaseDir = join(root, 'dist', 'release');
-const browserPackagesDir = join(repoRoot, 'releases', `v${version}`);
-if (targets.length === ALL.length) {
-  // Wipe stale archives when rebuilding every target so SHA256SUMS.txt only lists current outputs.
-  rmSync(releaseDir, { recursive: true, force: true });
-  // Remove only known generated ZIPs for this version, including the retired Chrome/Edge duplicates.
-  if (existsSync(browserPackagesDir)) {
-    for (const suffix of ['chrome', 'edge', 'chromium', 'firefox', 'safari', 'orion']) {
-      rmSync(join(browserPackagesDir, `claude-vault-${version}-${suffix}.zip`), { force: true });
+const full = targets.length === ALL.length;
+const dir = folder(version);
+if (indexOnly) rejectLinks(repoRoot, 'extension/dist');
+else guardBuild(repoRoot, current, version);
+
+if (dryRun) {
+  console.log('Preview: ' + current + ' -> ' + version + ' (' + dir + '/). No files will change.');
+  if (!/^[-*] \S/m.test(read(repoRoot, 'CHANGELOG.md').split('## [' + current + ']')[0])) {
+    console.log('Add release bullets under [Unreleased] before running without --dry-run.');
+  } else {
+    const plan = planVersion(repoRoot, current, version);
+    console.log([...plan.keys()].join('\n'));
+  }
+  process.exit(0);
+}
+
+// A partial build keeps the checksums of the other current targets. Never
+// include an arbitrary filename from a directory listing in a checksum file.
+function stageFiles(changes, dest, files, expected) {
+  for (const [name, bytes] of files) changes.set(dest + '/' + name, bytes);
+  if (!full) {
+    for (const name of expected) {
+      const path = join(repoRoot, dest, name);
+      if (!files.has(name) && existsSync(path)) files.set(name, readFileSync(path));
     }
   }
+  changes.set(dest + '/SHA256SUMS.txt', checksums(files));
 }
-mkdirSync(releaseDir, { recursive: true });
-mkdirSync(browserPackagesDir, { recursive: true });
-const writeArtifact = (name, data) => {
-  writeFileSync(join(releaseDir, name), data);
-  return `${name} (${(data.length / 1024).toFixed(0)} KB)`;
-};
-const writeExtensionZip = (name, data) => {
-  writeFileSync(join(browserPackagesDir, name), data);
-  return `releases/v${version}/${name} (${(data.length / 1024).toFixed(0)} KB)`;
-};
 
-for (const target of targets) {
-  const outDir = await buildTarget(target);
-  const flatZip = zipDir(outDir);
-  const produced = [];
-  if (target === 'chromium') {
-    produced.push(writeArtifact(`claude-vault-${version}-chromium-unpacked.zip`, zipDir(outDir, 'claude-vault-chromium/')));
-    produced.push(writeArtifact(`claude-vault-${version}-chromium-store.zip`, flatZip));
-    produced.push(writeExtensionZip(`claude-vault-${version}-chromium-edge.zip`, flatZip));
-  } else if (target === 'firefox') {
-    produced.push(writeArtifact(`claude-vault-${version}-firefox-unpacked.zip`, zipDir(outDir, 'claude-vault-firefox/')));
-    produced.push(writeArtifact(`claude-vault-${version}-firefox.xpi`, flatZip));
-    produced.push(writeExtensionZip(`claude-vault-${version}-firefox.zip`, flatZip));
-  } else if (target === 'safari') {
-    produced.push(writeArtifact(`claude-vault-${version}-safari-unpacked.zip`, zipDir(outDir, 'claude-vault-safari/')));
-    produced.push(writeExtensionZip(`claude-vault-${version}-safari.zip`, flatZip));
-  } else {
-    produced.push(writeArtifact(`claude-vault-${version}-orion.zip`, flatZip));
-    produced.push(writeExtensionZip(`claude-vault-${version}-orion.zip`, flatZip));
+async function assemble(stage) {
+  const changes = bump ? planVersion(repoRoot, current, version) : new Map();
+  const notes = changes.get('CHANGELOG.md') ?? read(repoRoot, 'CHANGELOG.md');
+  const release = full ? await releaseDocuments(repoRoot, version, notes) : new Map();
+  const about = {
+    license: readJson(join(repoRoot, 'package.json')).license,
+    releases: changelogVersions(notes, version).map((v) => releaseEntry(notes, v)),
+  };
+  const store = new Map();
+  for (const target of targets) {
+    const built = await buildTarget(target, stage, about);
+    const flat = zipDir(built);
+    release.set(flatName(version, target), flat);
+    for (const name of storeNames(version, target)) {
+      store.set(name, name.endsWith('-unpacked.zip') ? zipDir(built, 'claude-vault-' + target + '/') : flat);
+    }
+    console.log('Built ' + target + ' for v' + version);
   }
-  console.log(`built ${target}: dist/${target}/  ->  ${produced.join(', ')}`);
+  if (full) {
+    changes.set('structure.md', release.get('structure.md'));
+    updateRecords(repoRoot, changes, current, version, release);
+    const index = await indexFiles(repoRoot, version, notes, changes.get(guide));
+    for (const [path, content] of index) changes.set(path, content);
+  }
+  stageFiles(changes, dir, release, releaseFiles(version));
+  stageFiles(changes, storeDir, store, ALL.flatMap((t) => storeNames(version, t)));
+  return changes;
 }
 
-const sums = readdirSync(releaseDir)
-  .filter((name) => name.endsWith('.zip') || name.endsWith('.xpi'))
-  .sort()
-  .map((name) => `${createHash('sha256').update(readFileSync(join(releaseDir, name))).digest('hex')}  ${name}`);
-writeFileSync(join(releaseDir, 'SHA256SUMS.txt'), sums.join('\n') + '\n');
+async function runBuild() {
+  const stage = mkdtempSync(join(root, 'dist', '.building-'));
+  const replaced = [];
+  let complete = false;
+  try {
+    const changes = await assemble(stage);
+    guardBuild(repoRoot, current, version);
+    for (const target of targets) {
+      rejectLinks(repoRoot, 'extension/dist/' + target);
+      const dest = join(root, 'dist', target);
+      const previous = join(stage, 'old-' + target);
+      if (existsSync(dest)) renameSync(dest, previous);
+      replaced.push({ dest, previous, target });
+      renameSync(join(stage, target), dest);
+    }
+    await publish(repoRoot, changes, async () => {
+      if (full) await checkRelease(repoRoot);
+    });
+    complete = true;
+  } catch (error) {
+    for (const { dest, previous, target } of replaced.reverse()) {
+      if (existsSync(dest)) renameSync(dest, join(stage, target));
+      if (existsSync(previous)) renameSync(previous, dest);
+    }
+    throw error;
+  } finally {
+    // Retain any original unpacked target if the OS refused to restore it.
+    if (complete || !replaced.some(({ previous }) => existsSync(previous))) {
+      rmSync(stage, { recursive: true, force: true });
+    } else {
+      console.error('Previous unpacked build retained in ' + stage);
+    }
+  }
+  console.log('Wrote ' + dir + '/' + (full ? ' and verified the release.' : ' (targeted build).'));
+}
+
+mkdirSync(join(root, 'dist'), { recursive: true });
+const lock = join(root, 'dist', '.release.lock');
+writeFileSync(lock, String(process.pid), { flag: 'wx' });
+try {
+  if (indexOnly) {
+    const index = await indexFiles(repoRoot, version, read(repoRoot, 'CHANGELOG.md'), read(repoRoot, guide));
+    await publish(repoRoot, index, () => checkRelease(repoRoot));
+    console.log('Verified releases/README.md and ' + (index.size - 2) + ' comparison PDFs.');
+  } else {
+    await runBuild();
+  }
+} finally {
+  unlinkSync(lock);
+}

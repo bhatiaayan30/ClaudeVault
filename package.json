@@ -1,6 +1,6 @@
 {
   "name": "claude-vault",
-  "version": "0.3.0",
+  "version": "4.0.0",
   "description": "Local-first browser extension and standalone tools to export Claude.ai conversations in 13 formats, archive them in an offline vault, and track usage limits.",
   "license": "Apache-2.0",
   "author": "Ayan Bhatia",
@@ -26,6 +26,9 @@
     "build:safari": "pnpm --filter @claude-vault/extension build:safari",
     "build:orion": "pnpm --filter @claude-vault/extension build:orion",
     "release:build": "node extension/scripts/build.mjs",
+    "release:check": "node extension/scripts/release-check.mjs",
+    "release:index": "node extension/scripts/build.mjs --index",
+    "version:bump": "node extension/scripts/build.mjs --bump",
     "extensions:update": "node extension/scripts/build.mjs",
     "test": "turbo run test",
     "typecheck": "turbo run typecheck",
@@ -35,7 +38,7 @@
     "fixture:sanitize": "node scripts/sanitize-fixture.mjs",
     "fixture:replay": "node scripts/replay-fixture.mjs",
     "version:check": "node scripts/check-versions.mjs",
-    "lint": "oxlint --deny-warnings shared/src shared/test extension/src extension/e2e extension/scripts extension/test standalone/src standalone/scripts"
+    "lint": "oxlint --deny-warnings scripts shared/src shared/test extension/src extension/e2e extension/scripts extension/test standalone/src standalone/scripts"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

@@ -12,12 +12,19 @@ a popup closes the moment you click elsewhere, which would interrupt a long expo
 
 It is polite by design: conversations are fetched **one at a time** with a pause between requests (0.3 to 2 s, default 0.6 s). Rate
 limits (429) and server errors are retried with growing waits; a conversation that fails for good (for example it was deleted) is
-reported with its reason while the rest still export. **Cancel** stops cleanly and keeps what was fetched.
+reported with its reason while the rest still export. **Cancel** stops between operations.
+
+### Recover an interrupted export
+
+- With **Also save to the vault** enabled, **Resume** fetches pending conversations and packages them with earlier saved records. **Retry failed** retries individual failures. **Export completed** packages only saved results.
+- With saving disabled, **Restart all** fetches the original selection again. The extension keeps job metadata for recovery and discards temporary chat bodies when the job stops.
+- Bulk capture skips incomplete results. Open a chat to retry the API or choose **Save copy** in the popup to preserve a partial capture separately.
+- A storage failure stops the job. Resolve the storage issue and restart or resume from the last committed checkpoint.
 
 ## Safety nets
 
 - **Circuit breaker:** if five conversations fail in a row (the claude.ai tab was closed, you were signed out, or you are being rate
-  limited), the run stops with an explanation instead of retrying everything for minutes. What was fetched is kept.
+  limited), the run stops with an explanation instead of retrying everything for minutes. Earlier successful items are included in the partial export.
 - **Big exports are split:** a ZIP is built in memory, so exports above a size limit (25 / 100 / 250 MB, estimated per format; default
   100 MB) become several ZIPs named `...-part-1-of-3.zip`. The browser may ask to allow multiple downloads. Obsidian backlinks and the
   Notion CSV only reference notes in the same part.
@@ -34,9 +41,15 @@ IndexedDB, **on this device only**. The vault tab then gives you:
 - **Export from the vault** in any format, again with no claude.ai tab.
 - **Sync only what changed:** *Select new & changed* flags conversations that are not saved or have been updated since. (It compares
   the list's own `updated_at` at save time, so format differences between the list and the conversation cannot cause false "changed".)
-- **Delete**, **Delete selected** and **Clear vault** (asks twice). **Preview** opens a styled, script-free HTML view.
+- **Delete**, **Delete selected** and **Clear vault** (asks twice and erases unfinished jobs too). **Preview** opens a styled, script-free HTML view.
 
 Saving to the vault is a deliberate choice and is the one place this tool keeps conversation text. See [Privacy policy](../policies/privacy.md).
+
+### Restore a backup
+
+Choose **Import JSON / ZIP**. The preview separates invalid entries, duplicates and records skipped by your conflict policy. For duplicate IDs, the newest known update or creation time wins. Ties keep the first copy. The selected policy then compares each winner with the Vault.
+
+Imports commit in batches of 25. If a batch fails, the displayed counts refresh and the import button retries only the remaining records. Keep the Vault tab open for this retry.
 
 ### Search syntax
 

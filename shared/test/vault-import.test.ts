@@ -59,6 +59,37 @@ describe('vault import & restore', () => {
     expect(parsed.invalid).toHaveLength(1);
   });
 
+  it('selects the newest copy per ID in either order, in arrays and ZIPs', () => {
+    const newer = conv('same', 'New', '2026-12-20');
+    const older = conv('same', 'Old', '2026-12-10');
+    for (const pair of [[newer, older], [older, newer]]) {
+      const json = parseImportFile('dump.json', strToU8(JSON.stringify(pair)));
+      const zip = parseImportFile('dump.zip', zipSync({
+        'a.json': strToU8(JSON.stringify(pair[0])), 'b.json': strToU8(JSON.stringify(pair[1])),
+      }));
+      for (const parsed of [json, zip]) {
+        expect(parsed.duplicates).toBe(1);
+        for (const mode of ['skip', 'newer', 'overwrite'] as const) {
+          const plan = planImport(parsed, [], mode);
+          expect(plan.counts.new).toBe(1);
+          expect(plan.toWrite.map((x) => x.conversation.title)).toEqual(['New']);
+        }
+      }
+    }
+  });
+  it('rejects incomplete message records during preview and normalizes deterministic exports', () => {
+    const base = conv('id', 'chat', '2026-12-10');
+    const parsed = parseImportFile('chat.json', strToU8(JSON.stringify([
+      { ...base, messages: [{ role: 'user', markdown: 'missing required arrays' }] },
+      { ...base, messages: [] }, { ...base, source: 'api' },
+      { ...base, exportedAt: undefined, tokenEstimate: -1 },
+    ])), NOW);
+    expect(parsed.invalid).toHaveLength(3);
+    expect(parsed.valid).toHaveLength(1);
+    expect(parsed.valid[0].conversation.exportedAt).toBe(NOW.toISOString());
+    expect(parsed.valid[0].conversation.tokenEstimate).toBeGreaterThan(0);
+  });
+
   it('rejects unsafe zip paths', () => {
     const evilZip = zipSync({ '../escape.json': strToU8(JSON.stringify(conv('e1', 'Bad', '2026-12-01T00:00:00Z'))) });
     const parsed = parseImportFile('evil.zip', evilZip, NOW);

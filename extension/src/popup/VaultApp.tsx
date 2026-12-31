@@ -15,6 +15,7 @@ import { VaultResults } from './VaultResults';
 import { VaultJobsBanner } from './VaultJobsBanner';
 import { ImportPreview } from './ImportPreview';
 import { LiveTab, type LiveFilters } from './LiveTab';
+import { fetchJob, savedConversations, withVaultWrite } from './vaultJobs';
 import { downloadPackageParts } from './vaultExport';
 
 const PAGE_SIZE = 25;
@@ -65,6 +66,8 @@ export function VaultApp() {
   const [importParsed, setImportParsed] = useState<ImportParseResult | null>(null);
   const [importMode, setImportMode] = useState<ImportConflictMode>('newer');
   const [importing, setImporting] = useState(false);
+  const [clearing, setClearing] = useState(false);
+  const writing = running || importing || clearing;
   const vault = useRef<Vault | null>(null);
   const searchVersion = useRef(0);
   const abort = useRef<AbortController | null>(null);
@@ -101,7 +104,7 @@ export function VaultApp() {
     if (!vault.current) return;
     const [m, savedJobs] = await Promise.all([vault.current.list(), vault.current.listJobs()]);
     setMeta(m);
-    setJobs(savedJobs.filter((j) => j.pendingIds.length > 0 || j.failed.length > 0));
+    setJobs(savedJobs.filter((j) => !j.alsoSave || j.mode === 'zip' || j.pendingIds.length > 0 || j.failed.length > 0));
     try {
       const est = await navigator.storage?.estimate?.();
       const persisted = await navigator.storage?.persisted?.();
@@ -147,11 +150,11 @@ export function VaultApp() {
   }, [vaultReady, refreshSearch]);
 
   useEffect(() => {
-    if (!running) return;
+    if (!running && !importing) return;
     const guard = (e: BeforeUnloadEvent): void => { e.preventDefault(); e.returnValue = ''; };
     window.addEventListener('beforeunload', guard);
     return () => window.removeEventListener('beforeunload', guard);
-  }, [running]);
+  }, [running, importing]);
 
   const saved = useMemo(() => new Map(meta.map((m) => [m.id, m])), [meta]);
   const models = useMemo(() => [...new Set(list.map((c) => c.model).filter((m): m is string => !!m))].sort(), [list]);
@@ -182,82 +185,42 @@ export function VaultApp() {
     }
   };
 
-  const executeJob = async (job: BulkJobRecord, mode: 'zip' | 'save', targetIds: string[]) => {
-    if (!vault.current || running) return;
-    const t = tabId !== null ? { id: tabId } : await findClaudeTab();
-    if (!t?.id) {
-      setStatus('Open claude.ai in a browser tab first, then resume.');
-      return;
-    }
-    setTabId(t.id);
+  const executeJob = async (original: BulkJobRecord, targetIds: string[]) => {
+    const db = vault.current;
+    if (!db || writing || abort.current) return;
     const ac = new AbortController();
     abort.current = ac;
     setRunning(true);
     setFailures([]);
     setStatus('');
     setPackProgress(null);
-
-    const items = targetIds.map((id) => ({ id, title: job.titles[id] ?? id }));
-    const completed = new Set(job.completedIds);
-    const pending = new Set(job.pendingIds);
-    const failMap = new Map(job.failed.map((x) => [x.id, x]));
-    const transientSaved = new Map<string, Conversation>();
-    setProgress({ done: 0, total: items.length, failed: 0 });
-    if (mode === 'save' || job.alsoSave) void navigator.storage?.persist?.().catch(() => false);
-
     try {
-      const { runBulk } = await import('@claude-vault/shared/bulk');
-      await vault.current.saveJob(job);
-      const res = await runBulk(
-        items,
-        (it) => requestFromTab<Conversation>(t.id!, { type: 'CCE_FETCH_CONV', id: it.id }),
-        {
-          delayMs: job.delayMs,
-          signal: ac.signal,
-          onProgress: setProgress,
-          onItemComplete: async (ev) => {
-            pending.delete(ev.item.id);
-            if (ev.kind === 'ok') {
-              completed.add(ev.item.id);
-              failMap.delete(ev.item.id);
-              if (mode === 'save' || job.alsoSave) {
-                await vault.current!.put(ev.value, new Date(), job.syncMarkers?.[ev.item.id]);
-              } else {
-                transientSaved.set(ev.item.id, ev.value);
-              }
-            } else {
-              failMap.set(ev.item.id, { id: ev.item.id, title: ev.item.title, error: ev.error });
-            }
-            job.completedIds = [...completed];
-            job.pendingIds = [...pending];
-            job.failed = [...failMap.values()];
-            job.updatedAt = new Date().toISOString();
-            await vault.current!.saveJob(job);
-          },
-        },
-      );
-
-      if (!job.pendingIds.length && !job.failed.length) await vault.current.deleteJob(job.id);
-      await refreshMeta();
-
-      let zips = 0;
-      if (mode === 'zip' && completed.size) {
-        const convs = job.alsoSave
-          ? (await vault.current.getMany([...completed])).map((r) => r.conversation)
-          : [...transientSaved.values()];
-        if (convs.length) zips = await download(convs, job.format, { split: job.splitMb, signal: ac.signal });
-      }
-
-      setFailures(res.failed);
-      const parts = [`${res.ok.length} of ${items.length} conversations fetched`];
-      if (zips) parts.push(`${zips > 1 ? `${zips} ZIPs (it was big, so it was split; allow multiple downloads if asked)` : 'ZIP'} downloaded (${PACKAGE_FORMATS.find((x) => x.id === job.format)!.label})`);
-      if (mode === 'save' || job.alsoSave) parts.push('saved to the vault');
-      if (res.failed.length) parts.push(`${res.failed.length} failed`);
-      if (res.cancelled) parts.push('cancelled (resume available)');
-      setStatus(parts.join('. ') + '.' + (res.stopped ? ` ${res.stopped}` : ''));
+      await withVaultWrite(async () => {
+        const id = tabId ?? (await findClaudeTab())?.id;
+        if (!id) throw new Error('Open claude.ai in a browser tab first.');
+        setTabId(id);
+        if (original.alsoSave) void navigator.storage?.persist?.().catch(() => false);
+        const { job, result } = await fetchJob(db, original, id, targetIds, ac.signal, setProgress);
+        setFailures(result.failed);
+        if (ac.signal.aborted) {
+          setStatus(job.alsoSave ? 'Cancelled. Saved chats are available for recovery.' : 'Cancelled. Restart all to fetch the full selection.');
+          return;
+        }
+        const parts = [`${job.completedIds.length} of ${job.total} conversations ${job.alsoSave ? 'saved' : 'fetched'}`];
+        if (job.mode !== 'save' && job.completedIds.length) {
+          const convs = job.alsoSave ? await savedConversations(db, job) : result.ok.map((x) => x.value);
+          const zips = await download(convs, job.format, { split: job.splitMb, signal: ac.signal });
+          parts.push(`${zips > 1 ? `${zips} ZIPs` : 'ZIP'} download started (${job.format.toUpperCase()})`);
+        }
+        if (job.failed.length) parts.push(`${job.failed.length} failed`);
+        if (result.stopped) parts.push(result.stopped);
+        if (!job.pendingIds.length && !job.failed.length) await db.deleteJob(job.id);
+        setStatus(parts.join('. ') + '.');
+      });
     } catch (e) {
       setStatus(`Stopped: ${errMsg(e)}`);
     } finally {
+      await refreshMeta().catch((e: unknown) => setError(errMsg(e)));
       setPackProgress(null);
       setRunning(false);
       abort.current = null;
@@ -284,7 +247,7 @@ export function VaultApp() {
       createdAt: now,
       updatedAt: now,
     };
-    await executeJob(job, mode, job.pendingIds);
+    await executeJob(job, job.pendingIds);
   };
 
   const exportVault = async () => {
@@ -301,15 +264,22 @@ export function VaultApp() {
   };
 
   const exportJobCompleted = async (job: BulkJobRecord) => {
-    if (!vault.current || !job.completedIds.length) return;
+    const db = vault.current;
+    if (!db || !job.alsoSave || !job.completedIds.length || writing) return;
+    setRunning(true);
     try {
-      const records = await vault.current.getMany(job.completedIds);
-      if (!records.length) return setStatus('No completed conversations found in the vault for this job.');
-      const zips = await download(records.map((r) => r.conversation), job.format, { split: job.splitMb });
-      setStatus(`${zips > 1 ? `${zips} ZIPs downloaded (split)` : 'ZIP downloaded'} (${records.length} completed conversations).`);
+      await withVaultWrite(async () => {
+        const convs = await savedConversations(db, job);
+        const zips = await download(convs, job.format, { split: job.splitMb });
+        if (!job.pendingIds.length && !job.failed.length) await db.deleteJob(job.id);
+        setStatus(`${zips} ZIP download(s) started (${convs.length} completed conversations).`);
+      });
+      await refreshMeta();
     } catch (e) {
-      setPackProgress(null);
       setStatus(`Export failed: ${errMsg(e)}`);
+    } finally {
+      setPackProgress(null);
+      setRunning(false);
     }
   };
 
@@ -363,32 +333,74 @@ export function VaultApp() {
   const onImportFile = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
-    if (!file) return;
+    if (!file || writing) return;
+    setImporting(true);
+    setImportParsed(null);
     try {
       const parsed = parseImportFile(file.name, new Uint8Array(await file.arrayBuffer()));
       setImportParsed(parsed);
       setStatus(`Scanned ${file.name}: ${parsed.valid.length} valid, ${parsed.invalid.length} skipped.`);
     } catch (err) {
       setStatus(`Could not read file: ${errMsg(err)}`);
+    } finally {
+      setImporting(false);
     }
   };
 
   const commitImport = async () => {
-    if (!vault.current || !importPlan || !importPlan.toWrite.length) return;
+    const db = vault.current;
+    if (!db || !importParsed || !importPlan?.toWrite.length || writing) return;
     setImporting(true);
+    let committed = 0;
+    let remaining = importPlan.toWrite;
     try {
-      const now = new Date();
-      for (let i = 0; i < importPlan.toWrite.length; i += 25) {
-        const chunk = importPlan.toWrite.slice(i, i + 25);
-        await vault.current.putMany(chunk.map((c) => ({ conversation: c.conversation })), now);
-      }
-      setStatus(`Imported ${importPlan.toWrite.length} conversations (${importPlan.skipped} skipped).`);
-      setImportParsed(null);
-      await refreshMeta();
+      await withVaultWrite(async () => {
+        const plan = planImport(importParsed, await db.list(), importMode);
+        remaining = plan.toWrite;
+        const now = new Date();
+        while (committed < remaining.length) {
+          const chunk = remaining.slice(committed, committed + 25);
+          await db.putMany(chunk.map((c) => ({ conversation: c.conversation })), now);
+          committed += chunk.length;
+        }
+        setStatus(`Imported ${committed} conversations (${plan.skipped} skipped by policy).`);
+        setImportParsed(null);
+      });
     } catch (e) {
-      setStatus(`Import failed: ${errMsg(e)}`);
+      const retry = remaining.slice(committed);
+      if (committed) setImportParsed({ ...importParsed, valid: retry });
+      setStatus(`Import stopped. ${committed} saved, ${retry.length} remaining. Use Import to retry the remaining chats. ${errMsg(e)}`);
     } finally {
+      await refreshMeta().catch((e: unknown) => setError(errMsg(e)));
       setImporting(false);
+    }
+  };
+
+  const clearVault = async () => {
+    const db = vault.current;
+    if (!db || writing) return;
+    if (!confirmClear) return setConfirmClear(true);
+    setConfirmClear(false);
+    setClearing(true);
+    try {
+      await withVaultWrite(() => db.clear());
+      clearUndo();
+      setSelected(new Set());
+      setVaultSelected(new Set());
+      setConfirmDeleteCount(null);
+      setPreviewDoc(null);
+      setImportParsed(null);
+      setJobs([]);
+      setFailures([]);
+      setProgress(null);
+      setPackProgress(null);
+      setError('');
+      setStatus('Vault cleared.');
+      await refreshMeta().catch((e: unknown) => setError(errMsg(e)));
+    } catch (e) {
+      setStatus(`Could not clear vault: ${errMsg(e)}`);
+    } finally {
+      setClearing(false);
     }
   };
 
@@ -402,11 +414,11 @@ export function VaultApp() {
         <VaultTabs value={tab} count={meta.length} onChange={setTab} />
       </header>
 
-      {!running && (
+      {!writing && (
         <VaultJobsBanner
           jobs={jobs}
-          onResume={(job) => void executeJob(job, job.mode ?? (job.alsoSave ? 'zip' : 'save'), job.pendingIds)}
-          onRetryFailed={(job) => void executeJob(job, job.mode ?? (job.alsoSave ? 'zip' : 'save'), job.failed.map((x) => x.id))}
+          onResume={(job) => void executeJob(job, job.pendingIds)}
+          onRetryFailed={(job) => void executeJob(job, job.failed.map((x) => x.id))}
           onExportCompleted={(job) => void exportJobCompleted(job)}
           onDismiss={(job) => void vault.current?.deleteJob(job.id).then(refreshMeta)}
         />
@@ -428,7 +440,7 @@ export function VaultApp() {
         alsoSave={alsoSave}
         loadingList={loadingList}
         running={running}
-        vaultReady={vaultReady}
+        vaultReady={vaultReady && !importing && !clearing}
         error={error}
         progress={progress}
         packProgress={packProgress}
@@ -459,8 +471,8 @@ export function VaultApp() {
             <option value="">All models</option>
             {vaultModels.map((m) => <option key={m} value={m}>{m}</option>)}
           </select>
-          <button disabled={!vaultReady || importing} onClick={() => fileInput.current?.click()}>Import JSON / ZIP</button>
-          <input ref={fileInput} type="file" accept=".json,.zip" className="sr" onChange={(e) => void onImportFile(e)} />
+          <button disabled={!vaultReady || writing} onClick={() => fileInput.current?.click()}>Import JSON / ZIP</button>
+          <input ref={fileInput} type="file" accept=".json,.zip" aria-label="Import JSON or ZIP file" hidden disabled={writing} onChange={(e) => void onImportFile(e)} />
         </div>
         {error && <p role="alert" className="error">{error}</p>}
         {importParsed && importPlan && (
@@ -468,14 +480,14 @@ export function VaultApp() {
             parsed={importParsed}
             plan={importPlan}
             mode={importMode}
-            importing={importing}
+            importing={writing}
             onModeChange={setImportMode}
             onCommit={() => void commitImport()}
             onCancel={() => setImportParsed(null)}
           />
         )}
         <p className="muted">{meta.length} saved · {hitTotal} match{hitTotal === 1 ? '' : 'es'}{hits.length < hitTotal ? ` (showing ${hits.length})` : ''}{usage ? ` · ${usage}` : ''}</p>
-        {vaultReady && <VaultResults hits={hits} selected={vaultSelected} canDelete={vaultReady}
+        {vaultReady && <VaultResults hits={hits} selected={vaultSelected} canDelete={vaultReady && !writing}
           onSelect={(id) => setVaultSelected((current) => flip(current, id))}
           onPreview={(id) => void preview(id)} onOpen={openViewer}
           onDelete={(id) => void removeFromVault([id], true)}
@@ -485,10 +497,10 @@ export function VaultApp() {
           <legend>With the {vaultSelected.size} selected</legend>
           <label>Format <select aria-label="Vault export format" value={format} onChange={(e) => setFormat(e.target.value as PackageFormat)}>{PACKAGE_FORMATS.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}</select></label>
           <div className="bar">
-            <button className="primary" disabled={!vaultSelected.size || !vaultReady} onClick={() => void exportVault()}>Export selected as ZIP</button>
+            <button className="primary" disabled={!vaultSelected.size || !vaultReady || writing} onClick={() => void exportVault()}>Export selected as ZIP</button>
             <button disabled={!hits.length} onClick={() => setVaultSelected(new Set(hits.map((h) => h.id)))}>Select shown results</button>
-            <button disabled={!vaultSelected.size || !vaultReady} onClick={() => void removeFromVault([...vaultSelected])}>{confirmDeleteCount === vaultSelected.size && vaultSelected.size >= 10 ? `Click again to delete ${vaultSelected.size}` : 'Delete selected'}</button>
-            <button disabled={!meta.length || !vaultReady} onClick={() => { if (confirmClear) { clearUndo(); void vault.current!.clear().then(refreshMeta); setConfirmClear(false); setStatus('Vault cleared.'); } else setConfirmClear(true); }}>{confirmClear ? 'Click again to erase everything' : 'Clear vault'}</button>
+            <button disabled={!vaultSelected.size || !vaultReady || writing} onClick={() => void removeFromVault([...vaultSelected])}>{confirmDeleteCount === vaultSelected.size && vaultSelected.size >= 10 ? `Click again to delete ${vaultSelected.size}` : 'Delete selected'}</button>
+            <button disabled={(!meta.length && !jobs.length) || !vaultReady || writing} onClick={() => void clearVault()}>{confirmClear ? 'Click again to erase everything' : 'Clear vault'}</button>
           </div>
         </fieldset>
         {packProgress && (
@@ -499,7 +511,7 @@ export function VaultApp() {
         )}
         <p role="status" aria-live="polite">
           {status}{' '}
-          {undoCount > 0 && <button type="button" onClick={() => void undoDelete()}>Undo ({undoCount})</button>}
+          {undoCount > 0 && <button disabled={writing} type="button" onClick={() => void undoDelete()}>Undo ({undoCount})</button>}
         </p>
         {previewDoc && (
           <section aria-label="Preview" className="preview">

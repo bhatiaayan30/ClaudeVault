@@ -12,7 +12,7 @@
 | `claude-vault-<v>-orion.zip` | Direct **Install from File...** package for Kagi Orion | `manifest.json` at ZIP root |
 | `SHA256SUMS.txt` | Integrity verification | SHA-256 checksums for all 6 release archives |
 
-Current version: `0.3.0`. Store-only assets (`extension/store-assets/icon-300.png` and `icon-512.png`) are excluded from runtime ZIPs.
+Current version: `4.0.0`. Store-only assets (`extension/store-assets/icon-300.png` and `icon-512.png`) are excluded from runtime ZIPs.
 
 ## Browser Support Matrix
 
@@ -20,7 +20,7 @@ Current version: `0.3.0`. Store-only assets (`extension/store-assets/icon-300.pn
 | --- | --- | --- | --- |
 | Google Chrome (114+) | `chromium` | `side_panel` | Uses `chromium-store.zip` for CWS |
 | Microsoft Edge (114+) | `chromium` | `side_panel` | Uses the same `chromium-store.zip` plus `icon-300.png` for Edge Add-ons |
-| Mozilla Firefox (128+) | `firefox` | `sidebar_action` + `theme_icons` | Uses UUID `gecko.id` `{722059ce-e9bf-44f4-a6f1-141684fb180f}`; requires AMO signing for permanent install |
+| Mozilla Firefox (142+) | `firefox` | `sidebar_action` + `theme_icons` | Uses UUID `gecko.id` `{722059ce-e9bf-44f4-a6f1-141684fb180f}`; requires AMO signing for permanent install |
 | Brave / Opera / Vivaldi / Arc | `chromium` | `side_panel` (where supported) | Same-origin `claude.ai` requests are unaffected by Brave Shields |
 | Apple Safari (WebKit) | `safari` | — | No `world: "MAIN"` or panel keys; uses `injector.js` + `web_accessible_resources`; requires macOS + Xcode `safari-web-extension-converter` (unverified locally on Windows) |
 | Kagi Orion (WebKit) | `orion` | — | No `world: "MAIN"` or panel keys; `manifest.json` at ZIP root for **Install from File...**; WebKit bridge has partial MV3 coverage (unverified locally on Windows) |
@@ -44,6 +44,6 @@ Current version: `0.3.0`. Store-only assets (`extension/store-assets/icon-300.pn
 
 ### Firefox Add-ons (AMO)
 1. `browser_specific_settings.gecko.id` in `extension/manifest/firefox.json` is set to permanent UUID `{722059ce-e9bf-44f4-a6f1-141684fb180f}` (keep it unchanged across updates).
-2. Run `npx web-ext lint --source-dir extension/dist/firefox`.
+2. Run `npx --yes web-ext@10.10.0 lint --source-dir extension/dist/firefox --warnings-as-errors`.
 3. Upload `claude-vault-<v>-firefox.xpi` as **listed** or **self-distributed (unlisted)** — or configure `AMO_JWT_ISSUER` and `AMO_JWT_SECRET` GitHub Actions secrets so `release.yml` signs automatically.
 4. `data_collection_permissions.required` is already set to `["none"]`.

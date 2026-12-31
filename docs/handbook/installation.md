@@ -7,16 +7,16 @@ browsers) or a file (Firefox). Nothing is uploaded anywhere. Each release also h
 sha256sum -c SHA256SUMS.txt --ignore-missing     # macOS: shasum -a 256 -c SHA256SUMS.txt
 ```
 
-## Browser ZIPs (`releases/v0.3.0/` — v0.3.0)
+## Browser ZIPs (`releases/v4.0.0/` — v4.0.0)
 
-The [browser packages](../distribution/browser-packages.md) in `releases/v0.3.0/` are generated locally when running `pnpm release:build` or `pnpm build` (not tracked in Git; published downloads live on [GitHub Releases](https://github.com/bhatiaayan30/ClaudeVault/releases)). Each archive places `manifest.json` directly at the ZIP root.
+The [browser packages](../distribution/browser-packages.md) in `releases/v4.0.0/` are generated locally when running `pnpm release:build` or `pnpm build` (not tracked in Git; published downloads live on [GitHub Releases](https://github.com/bhatiaayan30/ClaudeVault/releases)). Each archive places `manifest.json` directly at the ZIP root.
 
 | Browser family | Archive | Quick install |
 | --- | --- | --- |
-| Chromium (Chrome, Brave, Edge, Opera, Vivaldi, Arc) | `releases/v0.3.0/claude-vault-0.3.0-chromium-edge.zip` | Unzip and select the folder with **Load unpacked** on the browser's extensions page. |
-| Firefox (Gecko: Firefox, LibreWolf, Waterfox, Zen, Tor) | `releases/v0.3.0/claude-vault-0.3.0-firefox.zip` | Open `about:debugging#/runtime/this-firefox` → **Load Temporary Add-on** and select the `.zip` |
-| Safari (WebKit, macOS/iOS) | `releases/v0.3.0/claude-vault-0.3.0-safari.zip` | Unzip and convert with Xcode (`xcrun safari-web-extension-converter <folder>`) on macOS |
-| Orion (Kagi WebKit, macOS/iOS) | `releases/v0.3.0/claude-vault-0.3.0-orion.zip` | **Tools > Extensions > Install from File...** and select the `.zip` directly (no unzipping needed) |
+| Chromium (Chrome, Brave, Edge, Opera, Vivaldi, Arc) | `releases/v4.0.0/claude-vault-4.0.0-chromium-edge.zip` | Unzip and select the folder with **Load unpacked** on the browser's extensions page. |
+| Firefox (Gecko: Firefox, LibreWolf, Waterfox, Zen, Tor) | `releases/v4.0.0/claude-vault-4.0.0-firefox.zip` | Open `about:debugging#/runtime/this-firefox` → **Load Temporary Add-on** and select the `.zip` |
+| Safari (WebKit, macOS/iOS) | `releases/v4.0.0/claude-vault-4.0.0-safari.zip` | Unzip and convert with Xcode (`xcrun safari-web-extension-converter <folder>`) on macOS |
+| Orion (Kagi WebKit, macOS/iOS) | `releases/v4.0.0/claude-vault-4.0.0-orion.zip` | **Tools > Extensions > Install from File...** and select the `.zip` directly (no unzipping needed) |
 
 *(Folder-wrapped sideload archives for manual unpacking and `firefox.xpi` / `SHA256SUMS.txt` are also generated under `extension/dist/release/`.)*
 
@@ -56,7 +56,7 @@ Firefox only permanently installs add-ons that Mozilla has signed, so there are 
 - *Signed build:* the release `.xpi` is unsigned. It already carries a permanent UUID Gecko ID (`{722059ce-e9bf-44f4-a6f1-141684fb180f}`) in `extension/manifest/firefox.json` — upload it as **self-distributed (unlisted)** on addons.mozilla.org, or run `web-ext sign --channel=unlisted`. Mozilla returns a signed `.xpi` that installs normally.
 - *Developer Edition, Nightly or ESR:* set `xpinstall.signatures.required` to `false` in `about:config`, then install the unsigned `.xpi`.
 
-Firefox 128 or newer is required (the page-side limit watcher uses `world: "MAIN"` content scripts).
+This package requires **Firefox 142 or newer**. Its manifest declares that Claude Vault collects no data.
 
 ## No install: bookmarklet or console script
 
@@ -73,7 +73,7 @@ These two only export Markdown or copy the context prompt; the other formats and
 
 In the popup, **Usage limits** appear first at the top, followed by the conversation & export controls (the 12-format picker, **Download**, **Preview**, **Copy**, and **Notion ZIP ↗**), and then **Local vault** directly beneath them:
 
-- Press **Save chat** (or **Update**) on a live chat to store it directly in the local IndexedDB vault.
+- Press **Save chat** (or **Update**) on a live chat to store it directly in the local IndexedDB vault. Partial captures offer **Save copy** to preserve earlier versions.
 - On a non-`claude.ai` tab, if chats are saved in the vault, the popup shows **Latest saved in vault** (**Offline**) so you can export or preview recent saved chats from any tab.
 - Press **Open Vault ↗** to open the full page that lists your conversations, exports many at once to a ZIP (Markdown, Obsidian vault, Notion import, RAG chunks, JSON, HTML, DOCX, TXT, RTF, CSV, LaTeX or context prompts), and keeps an optional searchable archive on your device. Keep a claude.ai tab open while running live bulk exports. See [docs/bulk-and-vault.md](../reference/bulk-and-vault.md).
 
@@ -105,7 +105,7 @@ Like Safari, the Orion build omits `side_panel`, `sidebar_action`, and manifest 
 | `scripting` | Load the reader into a claude.ai tab that was already open |
 | `storage` | Your settings and the usage numbers (no conversation text) |
 
-No data leaves your device. See [Privacy policy](../policies/privacy.md). You can turn usage tracking off in the popup's Settings.
+No data leaves your device. See [Privacy policy](../policies/privacy.md). Turn off both **Usage tracking** and **Cache timer** in Settings to stop both kinds of observation.
 
 ## Troubleshooting
 

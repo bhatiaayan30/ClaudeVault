@@ -25,17 +25,19 @@ Then:
 ```powershell
 cd C:\dev\claude-vault
 pnpm install
-pnpm test              # 240 unit tests (206 shared, 34 extension)
-pnpm build             # extension\dist\{chromium,firefox,safari,orion,release}, releases\v0.3.0\*.zip, standalone\dist
-pnpm release:build # rebuild 4 targets, ZIPs and release checksums
+pnpm test              # Shared and extension unit tests
+pnpm build             # extension\dist\{chromium,firefox,safari,orion,release}, releases\v4.0.0\*.zip, standalone\dist
+pnpm release:build # rebuild all four ZIPs, structure.md, release-notes PDF and checksums
+pnpm release:check # verify the current packages and available snapshots
+pnpm release:index # refresh the local index and comparison PDFs after a full build
 ```
 
 ## 3. Try it in your browser
 
 - **Chrome / Edge / Brave:** open `chrome://extensions` (or `edge://extensions`), turn on **Developer mode**, click
-  **Load unpacked**, choose `C:\dev\claude-vault\extension\dist\chromium` for Chrome, Brave or Edge. Pin the icon, open a claude.ai chat, click it. Flat-root ZIPs live in `releases\v0.3.0\`.
+  **Load unpacked**, choose `C:\dev\claude-vault\extension\dist\chromium` for Chrome, Brave or Edge. Pin the icon, open a claude.ai chat, click it. Flat-root ZIPs live in `releases\v4.0.0\`.
 - **Firefox:** open `about:debugging#/runtime/this-firefox`, **Load Temporary Add-on**, choose
-  `extension\dist\firefox\manifest.json` (or `releases\v0.3.0\claude-vault-0.3.0-firefox.zip`).
+  `extension\dist\firefox\manifest.json` (or `releases\v4.0.0\claude-vault-4.0.0-firefox.zip`).
 - **Safari / Orion:** see [Installation guide](installation.md) for Xcode conversion (Safari) or **Install from File...** (Orion).
 - **No extension:** open `standalone\dist\bookmarklet.html` and drag a button to the bookmarks bar.
 

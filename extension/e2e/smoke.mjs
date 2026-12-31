@@ -142,8 +142,8 @@ ctx.on('weberror', (e) => {
   ok('popup loads the conversation from the Claude API (not the page)');
 
   // fuel gauge fed by the usage endpoint
-  await popup.getByText('33% used').waitFor({ timeout: 10_000 });
-  await popup.getByText('24% used').waitFor();
+  await popup.getByRole('progressbar', { name: '5-Hour Limit used' }).and(popup.locator('[aria-valuenow="33"]')).waitFor({ timeout: 10_000 });
+  await popup.getByRole('progressbar', { name: 'Weekly Limit used' }).and(popup.locator('[aria-valuenow="24"]')).waitFor({ timeout: 10_000 });
   await popup.getByText(/Resets in 1h 1\dm/).waitFor();
   await popup.getByText(/Resets in 1d 23h/).waitFor();
   assert.equal(await popup.getByRole('progressbar', { name: '5-Hour Limit used' }).getAttribute('aria-valuenow'), '33');
@@ -195,25 +195,27 @@ ctx.on('weberror', (e) => {
   ok('"Copy for context" puts the handoff prompt on the clipboard');
 
   // interceptor: SSE message_limit event (classic transport)
+  const beforeStream = store['cce.limits.v1'].sent.length;
   completion = {
     status: 200, contentType: 'text/event-stream',
     body: `data: {"type":"content_block_delta"}\n\nevent: message_limit\ndata: ${JSON.stringify({ type: 'message_limit', message_limit: { type: 'within_limit', windows: { '5h': { status: 'within_limit', resets_at: Math.floor((Date.now() + 30 * 60_000) / 1000), utilization: 0.5 }, '7d': { status: 'within_limit', resets_at: Math.floor((Date.now() + 2 * 86_400_000) / 1000), utilization: 0.25 } } } })}\n\n`,
   };
   await chat.evaluate(async (org) => (await fetch(`/api/organizations/${org}/chat_conversations/123e4567-e89b-12d3-a456-426614174000/completion`, { method: 'POST' })).text(), ORG);
-  await popup.getByText('50% used').waitFor({ timeout: 10_000 });
-  await popup.getByText('25% used').waitFor();
+  await popup.getByRole('progressbar', { name: '5-Hour Limit used' }).and(popup.locator('[aria-valuenow="50"]')).waitFor({ timeout: 10_000 });
+  await popup.getByRole('progressbar', { name: 'Weekly Limit used' }).and(popup.locator('[aria-valuenow="25"]')).waitFor({ timeout: 10_000 });
+  assert.equal(store['cce.limits.v1'].sent.length, beforeStream + 1, 'SSE reading and send are both retained');
   ok('interceptor reads message_limit from a reply stream and the gauge updates live');
 
   // interceptor: HTTP 429 with limit data
   completion = { status: 429, contentType: 'application/json', body: JSON.stringify({ type: 'error', error: { type: 'rate_limit_error', message: JSON.stringify({ type: 'exceeded_limit', resetsAt: Math.floor((Date.now() + 20 * 60_000) / 1000) }) } }) };
   await chat.evaluate(async (org) => (await fetch(`/api/organizations/${org}/chat_conversations/123e4567-e89b-12d3-a456-426614174000/completion`, { method: 'POST' })).status, ORG);
-  await popup.getByText(/100% used · limit reached/).waitFor({ timeout: 10_000 });
+  await popup.getByText(/100% · limit reached/).waitFor({ timeout: 10_000 });
   await popup.getByText(/Resets in (19|20)m/).waitFor();
   ok('a 429 with limit data shows "limit reached" with the reset countdown');
 
   // DOM banner fallback (weekly)
   await chat.evaluate(() => { const d = document.createElement('div'); d.setAttribute('role', 'alert'); d.textContent = "You've hit your weekly limit. Resets Friday 9:00 AM"; document.body.append(d); });
-  await popup.getByText(/100% used · limit reached/).nth(1).waitFor({ timeout: 10_000 });
+  await popup.getByText(/100% · limit reached/).nth(1).waitFor({ timeout: 10_000 });
   ok('the banner watcher catches a weekly-limit message');
 
   // rate-limit response headers on an ordinary reply
@@ -227,21 +229,21 @@ ctx.on('weberror', (e) => {
   };
   const COMPLETION = `/api/organizations/${ORG}/chat_conversations/${CID}/completion`;
   await chat.evaluate((u) => fetch(u, { method: 'POST' }).then((r) => r.text()), COMPLETION);
-  await popup.getByText('71% used').waitFor({ timeout: 10_000 });
-  await popup.getByText('40% used').waitFor();
+  await popup.getByRole('progressbar', { name: '5-Hour Limit used' }).and(popup.locator('[aria-valuenow="71"]')).waitFor({ timeout: 10_000 });
+  await popup.getByRole('progressbar', { name: 'Weekly Limit used' }).and(popup.locator('[aria-valuenow="40"]')).waitFor({ timeout: 10_000 });
   ok('rate-limit response headers update the gauge');
 
   // XHR: usage endpoint, then a 429 whose reset time only comes from Retry-After
   usage = { five_hour: { utilization: 12, resets_at: inMin(100) }, seven_day: { utilization: 52, resets_at: inMin(4 * 24 * 60) } };
   await chat.evaluate((url) => new Promise((res) => { const x = new XMLHttpRequest(); x.open('GET', url); x.onloadend = () => res(x.status); x.send(); }), `/api/organizations/${ORG}/usage`);
-  await popup.getByText('12% used').waitFor({ timeout: 10_000 });
-  await popup.getByText('52% used').waitFor();
+  await popup.getByRole('progressbar', { name: '5-Hour Limit used' }).and(popup.locator('[aria-valuenow="12"]')).waitFor({ timeout: 10_000 });
+  await popup.getByRole('progressbar', { name: 'Weekly Limit used' }).and(popup.locator('[aria-valuenow="52"]')).waitFor({ timeout: 10_000 });
   ok('the XHR interceptor reads the usage endpoint');
 
   completion = { status: 429, contentType: 'application/json', headers: { 'retry-after': '900' }, body: JSON.stringify({ type: 'error', error: { type: 'rate_limit_error', message: JSON.stringify({ type: 'exceeded_limit' }) } }) };
   await chat.evaluate((url) => new Promise((res) => { const x = new XMLHttpRequest(); x.open('POST', url); x.onloadend = () => res(x.status); x.send('{}'); }), COMPLETION);
   await popup.getByText(/Resets in 1[45]m/).waitFor({ timeout: 10_000 });
-  await popup.getByText(/100% used · limit reached/).first().waitFor();
+  await popup.getByText(/100% · limit reached/).first().waitFor();
   ok('the XHR interceptor catches a 429 and takes the reset time from Retry-After');
 
   // newer Connect/protobuf transport: send, then a timeline stream with a reply frame and limit frames
@@ -251,8 +253,8 @@ ctx.on('weberror', (e) => {
   const RPC = '/claudeai-rpc/anthropic.bard.api.v1alpha.ConversationService';
   await chat.evaluate((u) => fetch(u, { method: 'POST' }).then((r) => r.arrayBuffer()), `${RPC}/PerformAction`);
   await chat.evaluate((u) => fetch(u, { method: 'POST' }).then((r) => r.arrayBuffer()), `${RPC}/StreamTimeline`);
-  await popup.getByText('61% used').waitFor({ timeout: 10_000 });
-  await popup.getByText('31% used').waitFor();
+  await popup.getByRole('progressbar', { name: '5-Hour Limit used' }).and(popup.locator('[aria-valuenow="61"]')).waitFor({ timeout: 10_000 });
+  await popup.getByRole('progressbar', { name: 'Weekly Limit used' }).and(popup.locator('[aria-valuenow="31"]')).waitFor({ timeout: 10_000 });
   await popup.getByText(/Resets in 3\dm/).waitFor();
   await chat.waitForTimeout(300);
   assert.equal(store['cce.limits.v1'].sent.length, sentBefore + 1, 'one message counted for the send');
@@ -266,6 +268,19 @@ ctx.on('weberror', (e) => {
   await popup.getByRole('button', { name: 'Restore defaults' }).click();
   assert.equal(await popup.getByRole('button', { name: 'Run self-test' }).count(), 0);
   ok('settings apply immediately and restore to defaults, with diagnostics retained');
+
+  const about = popup.locator('details.about');
+  await about.locator('summary').click();
+  assert.match(await about.locator('summary').innerText(), /v0\.0\.0-test/);
+  assert.match(await about.locator('time').first().getAttribute('datetime'), /^\d{4}-\d{2}-\d{2}$/);
+  assert.equal(await about.getByRole('link', { name: 'Apache-2.0' }).getAttribute('href'), 'license.txt');
+  const history = about.getByLabel('Changelog');
+  const installedVersion = JSON.parse(readFileSync(join(dist, 'manifest.json'), 'utf8')).version;
+  assert.equal(await history.locator('option').first().innerText(), 'v' + installedVersion + ' · Installed');
+  await history.selectOption('1');
+  assert.ok(await about.locator('.release-history li').count());
+  await history.selectOption('0');
+  ok('About shows installed version, release date, license and local changelog');
 
   // accessibility: axe-core on the popup, light and dark (WCAG 2.x A/AA rules)
   for (const scheme of ['light', 'dark']) {
@@ -298,9 +313,13 @@ ctx.on('weberror', (e) => {
 
   // tracking off => interceptor goes quiet
   await popup.getByRole('switch', { name: /Usage tracking/ }).uncheck();
-  await popup.getByText('Usage tracking is off').waitFor();
+  await chat.waitForFunction(() => document.documentElement.getAttribute('data-cce-limits') === 'cache');
+  await popup.getByRole('switch', { name: /Cache timer/ }).uncheck();
+  await popup.getByRole('region', { name: 'Usage limits' }).getByText('Usage tracking is off').waitFor();
   await chat.waitForFunction(() => document.documentElement.getAttribute('data-cce-limits') === 'off', null, { timeout: 5000 });
   await popup.getByRole('switch', { name: /Usage tracking/ }).check();
+  await chat.waitForFunction(() => document.documentElement.getAttribute('data-cce-limits') === 'on');
+  await popup.getByRole('switch', { name: /Cache timer/ }).check();
   await chat.waitForFunction(() => document.documentElement.getAttribute('data-cce-limits') === 'on', null, { timeout: 5000 });
   ok('turning tracking off flips the page-world switch');
 

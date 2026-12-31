@@ -58,7 +58,9 @@ describe('cross-browser manifests (chromium, firefox, safari, orion)', () => {
     const gecko = (merged.browser_specific_settings as { gecko: { id: string; strict_min_version: string; data_collection_permissions: { required: string[] } } }).gecko;
     expect(gecko.id).not.toContain('example.invalid');
     expect(gecko.id).toMatch(/^(\{[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\}|[^@\s]+@[^@\s]+\.[^@\s]+)$/i);
-    expect(Number.parseFloat(gecko.strict_min_version)).toBeGreaterThanOrEqual(128);
+    // One Gecko floor covers both lint compatibility tables without opting into Android distribution.
+    expect(gecko.strict_min_version).toBe('142.0');
+    expect(merged.browser_specific_settings).not.toHaveProperty('gecko_android');
     expect(gecko.data_collection_permissions.required).toEqual(['none']);
 
     const sidebar = merged.sidebar_action as { default_panel: string; default_icon: Record<string, string> };

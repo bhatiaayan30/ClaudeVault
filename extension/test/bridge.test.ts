@@ -12,6 +12,13 @@ describe('parseBridgeEvent (the page can post anything, so everything is re-vali
     const ok = parseBridgeEvent(msg({ type: 'signal', signal: { source: 'sse', readings: [reading] } }));
     expect(ok).toEqual({ type: 'signal', signal: { source: 'sse', readings: [reading] } });
   });
+  it('validates a simultaneous send and limit observation as one event', () => {
+    const signal = { source: 'connect', readings: [reading] };
+    expect(parseBridgeEvent(msg({ type: 'sent', signal }))).toEqual({ type: 'sent', signal });
+    for (const item of [null, { ...reading, utilization: '0.5' }]) {
+      expect(parseBridgeEvent(msg({ type: 'sent', signal: { ...signal, readings: [item] } }))).toBeNull();
+    }
+  });
   it('drops unknown extra fields instead of storing them', () => {
     const r = parseBridgeEvent(msg({ type: 'signal', signal: { source: 'sse', readings: [{ ...reading, evil: '<script>', text: 'secret chat' }] } }));
     expect(JSON.stringify(r)).not.toMatch(/evil|secret|script/);

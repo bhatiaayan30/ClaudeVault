@@ -1,5 +1,5 @@
 name: Release
-# Push a tag like v0.2.0 to publish the direct-download files on GitHub Releases.
+# Push a tag like v4.0.0 to publish the direct-download files on GitHub Releases.
 on:
   push:
     tags: ['v*']
@@ -22,16 +22,30 @@ jobs:
           node-version-file: '.nvmrc'
           cache: 'pnpm'
       - run: pnpm install --frozen-lockfile
-      - run: pnpm version:check -- --tag "${{ github.ref_name }}"
+      - run: pnpm version:check -- --tag "$GITHUB_REF_NAME"
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm fixture:replay
       - run: pnpm build
+      - run: npx --yes web-ext@10.10.0 lint --source-dir extension/dist/firefox --warnings-as-errors
       - run: pnpm exec playwright install --with-deps chromium
         working-directory: extension
       - run: pnpm test:e2e
       - run: pnpm test:real
+      - run: pnpm release:check -- --tag "$GITHUB_REF_NAME"
+      - run: git diff --exit-code -- structure.md docs/distribution/browser-packages.md docs/badges
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-build
+          if-no-files-found: error
+          path: |
+            releases/${{ github.ref_name }}/
+            releases/README.md
+            releases/comparisons/
+            extension/dist/release/
+            extension/dist/firefox/
+            standalone/dist/
 
   release:
     runs-on: ubuntu-latest
@@ -42,25 +56,34 @@ jobs:
       attestations: write
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
           node-version-file: '.nvmrc'
-          cache: 'pnpm'
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm build
-      - name: Bundle standalone files and verify checksums
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-build
+      - name: Stage verified archives and standalone files
         run: |
           mkdir -p release
-          cp extension/dist/release/* release/
+          (cd "releases/$GITHUB_REF_NAME" && sha256sum -c SHA256SUMS.txt)
+          (cd extension/dist/release && sha256sum -c SHA256SUMS.txt)
+          (cd releases/comparisons && sha256sum -c SHA256SUMS.txt)
+          cp releases/comparisons/*.pdf release/
+          cp extension/dist/release/*.{zip,xpi} release/
+          cp "releases/$GITHUB_REF_NAME/"*.zip release/
+          cp "releases/$GITHUB_REF_NAME/structure.md" "releases/$GITHUB_REF_NAME/claude-vault-${GITHUB_REF_NAME#v}-release-notes.pdf" release/
           cp standalone/dist/bookmarklet.html standalone/dist/claude-vault.js standalone/dist/claude-vault.min.js release/
-          (cd release && sha256sum * | grep -v SHA256SUMS > SHA256SUMS.txt && sha256sum -c SHA256SUMS.txt)
       - name: Sign Firefox XPI (unlisted AMO, optional)
         if: env.AMO_JWT_ISSUER != '' && env.AMO_JWT_SECRET != ''
         env:
           AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
           AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
-        run: npx --yes web-ext sign --source-dir extension/dist/firefox --artifacts-dir release --channel unlisted --api-key "$AMO_JWT_ISSUER" --api-secret "$AMO_JWT_SECRET"
+        run: npx --yes web-ext@10.10.0 sign --source-dir extension/dist/firefox --artifacts-dir release --channel unlisted --api-key "$AMO_JWT_ISSUER" --api-secret "$AMO_JWT_SECRET"
+      - name: Hash all final downloads, including any signed XPI
+        working-directory: release
+        run: |
+          sha256sum ./* > SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
       - name: Attest build provenance
         uses: actions/attest-build-provenance@v2
         with:

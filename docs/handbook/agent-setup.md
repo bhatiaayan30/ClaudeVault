@@ -105,9 +105,10 @@ pnpm install --frozen-lockfile
 pnpm version:check   # All 4 package.json versions match (add -- --tag vX.Y.Z for releases)
 pnpm lint            # oxlint --deny-warnings (auto-discovers root .oxlintrc.json)
 pnpm typecheck       # strict tsc across shared, extension, standalone
-pnpm test            # Vitest unit tests (240 tests: 206 shared, 34 extension)
+pnpm test            # Shared and extension unit tests
 pnpm fixture:replay  # Golden-diff & Contract Guard fixture checks
 pnpm build           # Standalone + 4 browser targets (chromium, firefox, safari, orion)
+pnpm release:check   # Verify local release records, documents and packages
 ```
 
 **Windows tips:**
@@ -119,15 +120,15 @@ pnpm build           # Standalone + 4 browser targets (chromium, firefox, safari
 
 ## 5. Safe release & Git checklist
 
-- **Versioning (SemVer):** Keep `0.1.0` and `0.2.0` as preserved snapshots, keep `0.3.0` until `v0.3.0` is tagged/published, then bump `PATCH` (`0.3.x`) for fixes/icon/UI polish/refactors, `MINOR` (`0.x.0`) for new features/formats/targets, and `MAJOR` (`1.0.0+`) for stable public launch or breaking changes. Never lower or overwrite an already-tagged/published version.
+- **Versioning (SemVer)** — Keep the current version from the root `package.json` until it is tagged or published. Use patch versions for fixes and polish, minor versions for new features, formats or targets, and major versions for breaking changes. Preserve earlier snapshots and never lower or overwrite a tagged or published version.
 
-1. Update `"version"` in all four `package.json` files (`root`, `shared/`, `extension/`, `standalone/`) and verify with `pnpm version:check`.
-2. Update [CHANGELOG.md](../../CHANGELOG.md) and [structure.md](../../structure.md).
-3. Run the full verification commands above.
+1. Write improvements and fixes under `[Unreleased]` in [CHANGELOG.md](../../CHANGELOG.md) when preparing a new release. Preview the planned increment with `pnpm version:bump patch --dry-run`.
+2. Follow the [release guide](../distribution/browser-packages.md#updating-future-versions) to run the chosen increment and verify it with `pnpm version:check`. Use `pnpm release:build` for a refresh of the current untagged version.
+3. Run the full verification commands above. Inspect the versioned PDF and source tree beside the four ZIPs, then verify all six checksums.
 4. Review `git status` — confirm no private chats, credentials, or `.zip`/`.xpi` archives are staged.
 5. Push changes to GitHub only after explicit confirmation.
 6. Push a `vX.Y.Z` tag so [.github/workflows/release.yml](../../.github/workflows/release.yml) verifies, checks `SHA256SUMS.txt`, attaches provenance attestations, and publishes artifacts to GitHub Releases.
-7. If you ever need to rebuild an **older** version (like `v0.1.0` or `v0.2.0`), extract that commit into a separate temporary folder outside the repo — never downgrade your active `0.3.x` workspace.
+7. If you need to rebuild an **older** version, extract that commit into a separate temporary folder outside the repo. Never downgrade your active workspace.
 
 ---
 

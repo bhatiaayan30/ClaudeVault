@@ -10,6 +10,7 @@ import { requestFromTab } from '../lib/messaging';
 import { DEFAULT_SETTINGS, type Settings } from '../lib/protocol';
 import { loadSettings, saveSettings } from '../lib/storage';
 import { FuelGauge } from './FuelGauge';
+import { AboutPanel } from './AboutPanel';
 import { CacheTimer } from './CacheTimer';
 import { useLimitSnapshot } from './useLimits';
 import { useTheme } from './useTheme';
@@ -75,8 +76,11 @@ export function App() {
     return vaultMetas.find((m) => m.id === id);
   }, [ready, vaultMetas]);
 
+  // Give partial captures independent IDs even if another tab saved the original after this popup opened.
+  const saveCopy = ready !== null && ready.result.diagnostics.completeness !== 'complete';
   const liveSaveState: VaultSaveState = savingVault
     ? 'saving'
+    : saveCopy ? 'copy'
     : !liveSavedMeta
       ? 'new'
       : sameInstant(ready?.result.conversation.updatedAt, liveSavedMeta.syncMarker ?? liveSavedMeta.updatedAt)
@@ -171,7 +175,10 @@ export function App() {
     if (!ready || savingVault || !ready.result.conversation.messages.length) return;
     setSavingVault(true);
     try {
-      const saved = await saveToVault(ready.result.conversation, ready.result.conversation.updatedAt);
+      const { conversation } = ready.result;
+      const saved = saveCopy
+        ? await saveToVault({ ...conversation, id: `local-${crypto.randomUUID()}`, title: `${conversation.title} (partial copy)` })
+        : await saveToVault(conversation, conversation.updatedAt);
       notify(`Saved to Local vault · ${saved.title}`);
     } catch (error) {
       notify(`Could not save to vault: ${errMsg(error)}`);
@@ -317,6 +324,7 @@ export function App() {
         .catch((e: unknown) => notify(errMsg(e)))} />}
 
     <SettingsPanel settings={settings} update={update} onReset={reset} filename={filenamePreview} panelRef={settingsRef} />
+    <AboutPanel />
 
     <footer className="app-footer"><span className="spark-dot" aria-hidden="true" />Made by Ayan Bhatia</footer>
 

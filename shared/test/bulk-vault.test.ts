@@ -9,7 +9,7 @@ import {
   renderNotionCsv, renderNotionPage, renderObsidianIndex, renderObsidianNote, renderRagJsonl, toTag, topicsFor, type Conversation,
 } from '../src';
 import { buildPackage, runBulk, sleepAbortable, zipPackage } from '../src/bulk';
-import { needsSync, openVault, parseQuery, sameInstant, searchDocs, toDoc, vaultId } from '../src/vault';
+import { needsSync, openVault, parseImportFile, parseQuery, sameInstant, searchDocs, toDoc, vaultId } from '../src/vault';
 
 const NOW = new Date('2026-12-07T10:00:00Z');
 const ORG = '0aaaaaaa-1111-2222-3333-444444444444';
@@ -102,6 +102,23 @@ describe('runBulk: polite, resilient, cancellable', () => {
     const r = await runBulk(items, async (i) => { if (i.id === 'a') ac.abort(); return i.id; }, { delayMs: 0, sleep: instant, signal: ac.signal });
     expect(r.cancelled).toBe(true);
     expect(r.ok.map((x) => x.id)).toEqual(['a']);
+  });
+  it('stops on checkpoint failure without counting or re-fetching the successful item', async () => {
+    const fetchOne = vi.fn(async () => 'ok');
+    const persist = vi.fn(async () => { throw new DOMException('Storage full', 'QuotaExceededError'); });
+    const progress: number[] = [];
+    await expect(runBulk(items, fetchOne, {
+      onItemComplete: persist, sleep: instant, onProgress: (p) => progress.push(p.done),
+    })).rejects.toThrow('Storage full');
+    expect(fetchOne).toHaveBeenCalledTimes(1);
+    expect(persist).toHaveBeenCalledTimes(1);
+    expect(progress.every((n) => n === 0)).toBe(true);
+  });
+  it('does not start a retry when cancellation wakes a backoff', async () => {
+    const ac = new AbortController();
+    const fetchOne = vi.fn(async () => { throw new ApiError('busy', 429); });
+    const res = await runBulk(items, fetchOne, { signal: ac.signal, sleep: async () => ac.abort() });
+    expect([res.cancelled, fetchOne.mock.calls.length]).toEqual([true, 1]);
   });
   it('reports progress', async () => {
     const seen: string[] = [];
@@ -421,6 +438,59 @@ describe('vault (IndexedDB)', () => {
     await v.deleteJob('job-1');
     expect(await v.listJobs()).toEqual([]);
     v.close();
+  });
+});
+
+describe('backup integrity', () => {
+  it('round-trips JSON even when chat titles would replace the manifest', async () => {
+    const convs = [mk('a', 'manifest', ['one']), mk('b', 'MANIFEST', ['two'])];
+    const pkg = await buildPackage(convs, 'json', { template: '{title}', now: NOW });
+    const restored = parseImportFile('backup.zip', zipPackage(pkg));
+    expect(restored.valid.map((x) => x.id).sort()).toEqual(['a', 'b']);
+    expect(restored.invalid).toEqual([]);
+  });
+  it('reserves both Markdown indices and rejects duplicate final paths', async () => {
+    for (const [format, template] of [['md', 'INDEX'], ['obsidian', 'Claude Index']] as const) {
+      const pkg = await buildPackage([rust], format, { template, now: NOW });
+      expect(Object.keys(unzipSync(zipPackage(pkg)))).toHaveLength(3);
+      pkg.files.push({ path: pkg.files[0].path.toUpperCase(), data: 'duplicate' });
+      expect(() => zipPackage(pkg)).toThrow('Duplicate archive path');
+    }
+  });
+  it('commits the checkpoint with its chat and clears all five stores', async () => {
+    const name = `test-${Math.random()}`;
+    const v = await openVault(indexedDB, name);
+    await v.putMany([{ conversation: rust }], NOW, {
+      id: 'job', format: 'json', total: 2, titles: { c1: 'Rust', c2: 'Rust 2' },
+      completedIds: ['c1'], pendingIds: ['c2'], failed: [], alsoSave: true, delayMs: 600, splitMb: 100,
+      createdAt: NOW.toISOString(), updatedAt: NOW.toISOString(),
+    });
+    const [checkpoint] = await v.listJobs();
+    expect(checkpoint.completedIds).toEqual(['c1']);
+    const put = IDBObjectStore.prototype.put;
+    const failJob = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, value, key) {
+      if (this.name === 'jobs') throw new DOMException('Storage full', 'QuotaExceededError');
+      return put.call(this, value, key);
+    });
+    try {
+      await expect(v.putMany([{ conversation: rust2 }], NOW, {
+        ...checkpoint, completedIds: ['c1', 'c2'], pendingIds: [],
+      })).rejects.toThrow('Storage full');
+      expect(await v.get('c2')).toBeUndefined();
+      expect((await v.listJobs())[0]).toEqual(checkpoint);
+    } finally {
+      failJob.mockRestore();
+    }
+    expect((await v.get('c1'))?.title).toBe(rust.title);
+    await v.clear();
+    v.close();
+    const fresh = await openVault(indexedDB, name);
+    expect(await fresh.listJobs()).toEqual([]);
+    expect(await fresh.list()).toEqual([]);
+    expect(await fresh.listSearchMeta()).toEqual([]);
+    expect((await fresh.getPostingIds(['rust'])).get('rust')).toEqual([]);
+    expect(await fresh.get('c1')).toBeUndefined();
+    fresh.close();
   });
 });
 

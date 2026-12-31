@@ -75,7 +75,8 @@ export interface BulkJobRecord {
 
 export interface Vault {
   put(c: Conversation, now?: Date, syncMarker?: string): Promise<VaultMeta>;
-  putMany(entries: VaultPutEntry[], now?: Date): Promise<VaultMeta[]>;
+  /** When provided, persist the checkpoint in the same transaction as the saved chat. */
+  putMany(entries: VaultPutEntry[], now?: Date, checkpoint?: BulkJobRecord): Promise<VaultMeta[]>;
   get(id: string): Promise<VaultRecord | undefined>;
   getMany(ids: string[]): Promise<VaultRecord[]>;
   delete(id: string): Promise<void>;

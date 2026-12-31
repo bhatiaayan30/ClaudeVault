@@ -140,7 +140,8 @@ export async function buildPackage(convs: Conversation[], format: PackageFormat,
   const template = opts.template ?? DEFAULT_FILENAME_TEMPLATE;
   const date = now.toISOString().slice(0, 10);
   const folder = `claude-export-${format}-${date}${opts.part && opts.part.total > 1 ? `-part-${opts.part.index}-of-${opts.part.total}` : ''}`;
-  const used = new Set<string>();
+  // Reserve the index in the same directory as the generated notes.
+  const used = new Set(format === 'obsidian' ? ['claude index.md'] : ['manifest.json', 'index.md']);
   const files: PackageFile[] = [];
   const manifestAttachments: ManifestAttachment[] = [];
 
@@ -259,6 +260,12 @@ export async function buildPackage(convs: Conversation[], format: PackageFormat,
 /** One ZIP, everything under a single top-level folder. Deterministic for identical input. */
 export function zipPackage(pkg: BuiltPackage): Uint8Array {
   const entries: Record<string, Uint8Array> = {};
-  for (const f of [...pkg.files].sort((a, b) => a.path.localeCompare(b.path))) entries[`${pkg.folder}/${f.path}`] = typeof f.data === 'string' ? strToU8(f.data) : f.data;
+  const paths = new Set<string>();
+  for (const f of [...pkg.files].sort((a, b) => a.path.localeCompare(b.path))) {
+    const key = f.path.toLowerCase();
+    if (paths.has(key)) throw new Error(`Duplicate archive path: ${f.path}`);
+    paths.add(key);
+    entries[`${pkg.folder}/${f.path}`] = typeof f.data === 'string' ? strToU8(f.data) : f.data;
+  }
   return zipSync(entries, { level: 6, mtime: FIXED_MTIME });
 }

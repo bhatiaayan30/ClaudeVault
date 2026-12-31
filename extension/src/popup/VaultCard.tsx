@@ -2,7 +2,7 @@
 
 import { CheckIcon } from './PopupControls';
 
-export type VaultSaveState = 'saving' | 'new' | 'update' | 'saved';
+export type VaultSaveState = 'saving' | 'new' | 'copy' | 'update' | 'saved';
 
 export function VaultCard({ count, showSave, saveState, onSave, onOpen }: {
   count: number;
@@ -28,18 +28,21 @@ export function VaultCard({ count, showSave, saveState, onSave, onOpen }: {
             className={`secondary${saveState === 'saved' ? ' is-saved' : ''}`}
             disabled={saveState === 'saving'}
             aria-label={
-              saveState === 'update' ? 'Update chat in Local vault'
+              saveState === 'copy' ? 'Save partial copy to Local vault'
+                : saveState === 'update' ? 'Update chat in Local vault'
                 : saveState === 'saved' ? 'Saved in Local vault (click to re-save)'
                   : 'Save chat to Local vault'
             }
             title={
-              saveState === 'update' ? 'Conversation changed since last save — click to update in Local vault'
+              saveState === 'copy' ? 'Save separately and keep any existing version'
+                : saveState === 'update' ? 'Conversation changed since last save — click to update in Local vault'
                 : saveState === 'saved' ? 'Already saved in Local vault — click to re-save'
                   : 'Save this conversation to Local vault for offline search and export'
             }
             onClick={onSave}
           >
             {saveState === 'saving' ? 'Saving…'
+              : saveState === 'copy' ? 'Save copy'
               : saveState === 'update' ? 'Update'
                 : saveState === 'saved' ? <><CheckIcon size={12} /> Saved</>
                   : 'Save chat'}
