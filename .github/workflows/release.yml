@@ -35,7 +35,7 @@ jobs:
       - run: pnpm test:real
       - run: pnpm release:check -- --tag "$GITHUB_REF_NAME"
       - run: git diff --exit-code -- structure.md docs/distribution/browser-packages.md docs/badges
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: verified-build
           if-no-files-found: error
